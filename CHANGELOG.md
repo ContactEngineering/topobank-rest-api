@@ -20,6 +20,9 @@ v1.5.0 (not yet released)
 
 - BUG: Users see their collaborators and find others by exact full name or ORCID
   iD; permission panels failed to load and datasets could not be shared
+- MAINT: Requires Python 3.11 or newer, as topobank does
+- CI: The tests run against SeaweedFS in place of MinIO, whose image is no
+  longer published, and on Python 3.11
 
 v1.4.0 (04Aug26)
 ----------------
