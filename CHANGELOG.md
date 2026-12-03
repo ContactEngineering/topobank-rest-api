@@ -7,6 +7,10 @@
   topobank newer than 1.74 the upload stayed unconfirmed, so clients were told
   to upload the file again and its measurement was never processed
 
+- MAINT: Requires Python 3.11 or newer, as topobank does
+- CI: The tests run against SeaweedFS in place of MinIO, whose image is no
+  longer published, and on Python 3.11
+
 ## 1.4.0 (2026-08-04)
 
 - ENH: The v2 workflow-result list accepts an `ids` filter, so a client can
