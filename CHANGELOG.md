@@ -22,6 +22,9 @@ v1.5.0 (not yet released)
   derived from the data file, listed by file name
 - MAINT: The thumbnail, squeezed data file and deep zoom images of a measurement
   are looked up in that folder; responses are unchanged, and v1 marks them read-only
+- MAINT: Requires Python 3.11 or newer, as topobank does
+- CI: The tests run against SeaweedFS in place of MinIO, whose image is no
+  longer published, and on Python 3.11
 
 v1.4.0 (04Aug26)
 ----------------
