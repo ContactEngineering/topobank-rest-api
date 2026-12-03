@@ -5,7 +5,6 @@ from rest_framework import serializers
 from topobank.files.models import ManifestSet, Manifest
 
 from topobank_rest_api.supplib.mixins import StrictFieldMixin
-from topobank_rest_api.utils import confirm_upload
 from topobank_rest_api.utils import (
     get_upload_instructions as get_upload_instructions_api,
 )
@@ -59,10 +58,13 @@ class ManifestSerializer(StrictFieldMixin, serializers.HyperlinkedModelSerialize
     upload_instructions = serializers.SerializerMethodField()
 
     def to_representation(self, instance):
-        # Records an upload that has arrived, before any field is read. Done
-        # here and not in `__init__`, which sees no instance when the manifest
-        # is nested in another serializer or part of a list.
-        confirm_upload(instance)
+        # Records an upload that has arrived, before any field is read: a
+        # manifest created ahead of a direct-to-storage upload has no file until
+        # someone looks for it in storage, and the API is where clients ask. A
+        # manifest that has its file costs nothing here. Done here and not in
+        # `__init__`, which sees no instance when the manifest is nested in
+        # another serializer or part of a list.
+        instance.confirm_upload()
         return super().to_representation(instance)
 
     @extend_schema_field(

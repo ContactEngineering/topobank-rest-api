@@ -6,7 +6,8 @@
   for its manifest, the folder listing or the measurement it belongs to. With
   topobank newer than 1.74 the upload stayed unconfirmed, so clients were told
   to upload the file again and its measurement was never processed
-
+- MAINT: Requires a topobank that has `Manifest.confirm_upload()`, i.e. newer
+  than 1.74
 - MAINT: Requires Python 3.11 or newer, as topobank does
 - CI: The tests run against SeaweedFS in place of MinIO, whose image is no
   longer published, and on Python 3.11
