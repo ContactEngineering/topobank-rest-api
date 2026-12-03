@@ -9,6 +9,21 @@ from rest_framework.reverse import reverse
 _log = logging.getLogger(__name__)
 
 
+def confirm_upload(manifest) -> bool:
+    """Whether the manifest has a file, recording an upload that has arrived.
+
+    A manifest created ahead of a direct-to-storage upload has no file until
+    someone looks for it in storage. The API is where clients ask whether their
+    upload is through, so this is where that look happens. A manifest that has
+    its file costs nothing here; one that does not costs a round trip to storage.
+
+    topobank up to 1.74 did this inside `Manifest.exists()`; later versions only
+    check the manifest there and look in storage in `Manifest.confirm_upload()`.
+    """
+    confirm = getattr(manifest, "confirm_upload", None)
+    return confirm() if confirm is not None else manifest.exists()
+
+
 def get_upload_instructions(manifest, expire=3600, method=None):
     """Generate a presigned URL for an upload directly to S3"""
     # Preserve the trailing slash after normalizing the path.

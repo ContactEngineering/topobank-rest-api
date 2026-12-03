@@ -307,3 +307,118 @@ def test_list_folder(api_client, user_alice):
             },
         },
     )
+
+
+#
+# Uploads that go straight to storage: nobody tells the server that the file has
+# arrived, so the API looks for it when a client asks about the manifest.
+#
+
+
+def _arrive_in_storage(manifest, content=b"1 2\n3 4\n"):
+    """Put a file where a direct-to-storage upload of this manifest lands."""
+    from django.core.files.base import ContentFile
+    from django.core.files.storage import default_storage
+
+    default_storage.save(manifest.generate_storage_path(), ContentFile(content))
+
+
+@pytest.fixture
+def pending_manifest(user_alice):
+    permissions = PermissionSet.objects.create()
+    permissions.grant_for_user(user_alice, "full")
+    folder = ManifestSet.objects.create(permissions=permissions)
+    return Manifest.objects.create(
+        filename="arrives.txt",
+        permissions=permissions,
+        folder=folder,
+        created_by=user_alice,
+        kind="raw",
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "view_name", ["files:manifest-api-detail", "files:manifest-v2-detail"]
+)
+def test_manifest_detail_confirms_an_arrived_upload(
+    api_client, user_alice, pending_manifest, view_name
+):
+    api_client.force_login(user_alice)
+    url = reverse(view_name, kwargs={"pk": pending_manifest.id})
+
+    # Nothing has arrived: the client is told how to upload
+    response = api_client.get(url)
+    assert response.status_code == 200, response.content
+    assert response.data["file"] is None
+    assert response.data["upload_instructions"] is not None
+    assert not Manifest.objects.get(id=pending_manifest.id).file
+
+    _arrive_in_storage(pending_manifest)
+
+    # The file is there: the same request now reports it, in every field
+    response = api_client.get(url)
+    assert response.status_code == 200, response.content
+    assert response.data["file"] is not None
+    assert response.data["upload_instructions"] is None
+    confirmed = "upload_confirmed" if "upload_confirmed" in response.data \
+        else "confirmed_at"
+    assert response.data[confirmed] is not None
+
+    manifest = Manifest.objects.get(id=pending_manifest.id)
+    assert manifest.file
+    assert manifest.confirmed_at is not None
+
+
+@pytest.mark.django_db
+def test_folder_listing_confirms_an_arrived_upload(
+    api_client, user_alice, pending_manifest
+):
+    api_client.force_login(user_alice)
+    _arrive_in_storage(pending_manifest)
+
+    response = api_client.get(
+        reverse("files:folder-api-detail", kwargs={"pk": pending_manifest.folder.id})
+    )
+    assert response.status_code == 200, response.content
+    listed = response.data["arrives.txt"]
+    assert listed["file"] is not None
+    assert listed["upload_instructions"] is None
+    assert Manifest.objects.get(id=pending_manifest.id).file
+
+
+@pytest.mark.django_db
+def test_measurement_detail_confirms_its_arrived_data_file(
+    api_client, user_alice, django_capture_on_commit_callbacks, handle_usage_statistics
+):
+    """The data file is nested in the measurement, which is what a client polls
+    while it waits for its upload to be picked up."""
+    from topobank.manager.models import Topography
+    from topobank.testing.factories import SurfaceFactory
+
+    surface = SurfaceFactory(created_by=user_alice)
+    api_client.force_login(user_alice)
+    response = api_client.post(
+        reverse("manager:topography-api-list"),
+        {
+            "surface": reverse("manager:surface-api-detail", kwargs={"pk": surface.id}),
+            "name": "dektak-1.csv",
+        },
+    )
+    assert response.status_code == 201, response.content
+    assert response.data["datafile"]["upload_instructions"] is not None
+    topography = Topography.objects.get(id=response.data["id"])
+
+    with open(f"{FIXTURE_DATA_DIR}/dektak-1.csv", "rb") as f:
+        _arrive_in_storage(topography.datafile, f.read())
+
+    url = reverse("manager:topography-api-detail", kwargs={"pk": topography.id})
+    with django_capture_on_commit_callbacks(execute=True):
+        response = api_client.get(url)
+    assert response.status_code == 200, response.content
+    assert response.data["datafile"]["file"] is not None
+    assert response.data["datafile"]["upload_instructions"] is None
+
+    # ...and the confirmed upload is processed
+    response = api_client.get(url)
+    assert response.data["task_state"] == "su", response.data
