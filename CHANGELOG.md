@@ -1,5 +1,20 @@
 # Changelog for plugin *topobank-rest-api*
 
+## Unreleased
+
+- BUG: A file uploaded straight to storage is noticed again when a client asks
+  for its manifest, the folder listing or the measurement it belongs to. With
+  topobank newer than 1.74 the upload stayed unconfirmed, so clients were told
+  to upload the file again and its measurement was never processed
+- MAINT: Requires a topobank that has `Manifest.confirm_upload()`, i.e. newer
+  than 1.74
+- MAINT: Requires Python 3.11 or newer, as topobank does
+- TST: The test settings list the processing steps whose files the API serves
+  (squeezed datafile, thumbnail, JPEG deep zoom images), which topobank no
+  longer writes by default
+- CI: The tests run against SeaweedFS in place of MinIO, whose image is no
+  longer published, and on Python 3.11
+
 ## 1.4.0 (2026-08-04)
 
 - ENH: The v2 workflow-result list accepts an `ids` filter, so a client can
