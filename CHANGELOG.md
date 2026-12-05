@@ -9,6 +9,9 @@
 - MAINT: Requires a topobank that has `Manifest.confirm_upload()`, i.e. newer
   than 1.74
 - MAINT: Requires Python 3.11 or newer, as topobank does
+- TST: The test settings list the processing steps whose files the API serves
+  (squeezed datafile, thumbnail, JPEG deep zoom images), which topobank no
+  longer writes by default
 - CI: The tests run against SeaweedFS in place of MinIO, whose image is no
   longer published, and on Python 3.11
 
