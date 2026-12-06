@@ -20,7 +20,11 @@ v1.5.0 (not yet released)
 
 - BUG: Visitors who are not signed in get empty lists when filtering for their
   own or shared datasets, instead of datasets that are visible to everyone
-- MAINT: Requires Python 3.11 or newer, as topobank does
+- BUG: A file uploaded straight to storage is confirmed when its manifest, folder
+  or measurement is requested, so clients no longer upload it again
+- MAINT: Requires topobank newer than 1.74 and Python 3.11 or newer
+- TST: The test settings enable the processing steps whose files the API serves,
+  which topobank no longer runs by default
 - CI: The tests run against SeaweedFS in place of MinIO, whose image is no
   longer published, and on Python 3.11
 

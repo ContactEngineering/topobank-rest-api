@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import tempfile
 from datetime import timedelta
@@ -120,6 +121,19 @@ CC_LICENSE_INFOS = {
 TOPOBANK_MANAGER_QUEUE = "manager"
 TOPOBANK_ANALYSIS_QUEUE = "analysis"
 TOPOBANK_THUMBNAIL_FORMAT = "jpeg"
+# The files derived from a measurement that the API serves: squeezed datafile,
+# thumbnail and JPEG deep zoom images. topobank writes only the first unless
+# told otherwise, and leaves the deep zoom images to a step of the deployment;
+# `topobank.testing` has one for tests. A topobank without it ships the step.
+TOPOBANK_PROCESSING_STEPS = [
+    "squeezed",
+    "thumbnail",
+    (
+        "topobank.testing.steps.DeepZoomStep"
+        if importlib.util.find_spec("topobank.testing.steps")
+        else "deepzoom"
+    ),
+]
 TOPOBANK_DELETE_DELAY = timedelta(days=7)
 MIN_SECONDS_BETWEEN_SAME_SURFACE_PUBLICATIONS = 600
 PUBLICATION_ENABLED = True
