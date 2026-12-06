@@ -1,10 +1,14 @@
 # Changelog for plugin *topobank-rest-api*
 
 <!--
-Style for this changelog (keep to it so entries stay uniform):
+Don't edit this file by hand. Each pull request adds its entry as a fragment in
+changelog.d/, and the release turns the fragments into a new version section
+here with towncrier. File names, style and the release steps are in
+changelog.d/README.md.
+
+Style, in short (keep to it so entries stay uniform):
 
 - Newest version first. Heading `vX.Y.Z (DDMonYY)`, underlined with dashes.
-  A version not yet released is headed `vX.Y.Z (not yet released)`.
 - One bullet per user-visible change, at most two lines (about 200
   characters). Say what changed for the user and, if useful, why or by how
   much. Omit internals: no function, class, file or variable names, no
@@ -15,20 +19,7 @@ Style for this changelog (keep to it so entries stay uniform):
 - Small related fixes may share one bullet. No trailing period on bullets.
 -->
 
-v1.5.0 (not yet released)
--------------------------
-
-- ENH: Measurements link `derived`, the folder of all files that processing
-  derived from the data file, listed by file name
-- MAINT: The thumbnail, squeezed data file and deep zoom images of a measurement
-  are looked up in that folder; responses are unchanged, and v1 marks them read-only
-- BUG: A file uploaded straight to storage is confirmed when its manifest, folder
-  or measurement is requested, so clients no longer upload it again
-- MAINT: Requires topobank newer than 1.74 and Python 3.11 or newer
-- TST: The test settings enable the processing steps whose files the API serves,
-  which topobank no longer runs by default
-- CI: The tests run against SeaweedFS in place of MinIO, whose image is no
-  longer published, and on Python 3.11
+<!-- towncrier release notes start -->
 
 v1.4.0 (04Aug26)
 ----------------
