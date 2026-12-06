@@ -15,6 +15,14 @@ Style for this changelog (keep to it so entries stay uniform):
 - Small related fixes may share one bullet. No trailing period on bullets.
 -->
 
+v1.5.0 (not yet released)
+-------------------------
+
+- ENH: Measurements link `derived`, the folder of all files that processing
+  derived from the data file, listed by file name
+- MAINT: The thumbnail, squeezed data file and deep zoom images of a measurement
+  are looked up in that folder; responses are unchanged, and v1 marks them read-only
+
 v1.4.0 (04Aug26)
 ----------------
 

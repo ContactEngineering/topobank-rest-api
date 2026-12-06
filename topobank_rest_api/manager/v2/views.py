@@ -1,7 +1,7 @@
 from collections import defaultdict
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import backends
@@ -21,6 +21,7 @@ from topobank_rest_api.authorization.permissions import (
     ObjectPermission,
     PermissionFilterBackend,
 )
+from topobank_rest_api.manager.derived import prefetch_derived_files
 from topobank_rest_api.manager.v2.filters import (
     SurfaceViewFilterSet,
     TopographyViewFilterSet,
@@ -64,8 +65,10 @@ class SurfaceViewSet(UserUpdateMixin, viewsets.ModelViewSet):
             'owned_by',
             'attachments',
         ).prefetch_related(
-            'topography_set',
-            'topography_set__thumbnail',
+            # The measurement summaries: the thumbnail is looked up in the
+            # derived folder, so load folders and thumbnails with them
+            Prefetch('topography_set', queryset=Topography.objects.select_related('derived')),
+            prefetch_derived_files('topography_set__derived'),
             'properties',
             'tags',
             'permissions__user_permissions',
@@ -159,11 +162,10 @@ class TopographyViewSet(UserUpdateMixin, viewsets.ModelViewSet):
             'updated_by',
             'owned_by',
             'attachments',
-            'thumbnail',
             'datafile',
-            'deepzoom',
-            'squeezed_datafile',
+            'derived',
         ).prefetch_related(
+            prefetch_derived_files(),
             'tags',
             'permissions__user_permissions',
             'permissions__user_permissions__user',

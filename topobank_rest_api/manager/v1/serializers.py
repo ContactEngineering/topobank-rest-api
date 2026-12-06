@@ -14,6 +14,8 @@ from topobank_rest_api.utils import get_api_url
 from ...files.serializers import ManifestSerializer
 from ...properties.serializers import PropertiesField
 from ...taskapp.serializers import TaskStateModelSerializer
+from .. import derived as derived_files
+from ..derived import DerivedHyperlinkedRelatedField
 
 _log = logging.getLogger(__name__)
 
@@ -99,6 +101,7 @@ class TopographySerializer(StrictFieldMixin, TaskStateModelSerializer):
             "attachments",
             "deepzoom",
             # Everything else
+            "derived",
             "name",
             "datafile_format",
             "channel_names",
@@ -151,10 +154,11 @@ class TopographySerializer(StrictFieldMixin, TaskStateModelSerializer):
         view_name="manager:surface-api-detail", queryset=Surface.objects.all()
     )
     datafile = ManifestSerializer(required=False)
-    squeezed_datafile = ManifestSerializer(required=False)
-    thumbnail = ManifestSerializer(required=False)
-    deepzoom = serializers.HyperlinkedRelatedField(
-        view_name="files:folder-api-detail", read_only=True
+    # Files in `derived`, by name
+    squeezed_datafile = serializers.SerializerMethodField()
+    thumbnail = serializers.SerializerMethodField()
+    deepzoom = DerivedHyperlinkedRelatedField(
+        view_name="files:folder-api-detail", lookup=derived_files.deepzoom
     )
     attachments = serializers.HyperlinkedRelatedField(
         view_name="files:folder-api-detail", read_only=True
@@ -172,6 +176,10 @@ class TopographySerializer(StrictFieldMixin, TaskStateModelSerializer):
     api = serializers.SerializerMethodField()
 
     # Everything else
+    # All files that processing derived from the data file, `{filename: manifest}`
+    derived = serializers.HyperlinkedRelatedField(
+        view_name="files:folder-api-detail", read_only=True
+    )
     tags = TagRelatedManagerField(required=False)
     is_metadata_complete = serializers.SerializerMethodField()
     permissions = serializers.SerializerMethodField()
@@ -230,6 +238,19 @@ class TopographySerializer(StrictFieldMixin, TaskStateModelSerializer):
                 request=self.context["request"],
             ),
         }
+
+    def _manifest(self, manifest):
+        if manifest is None:
+            return None
+        return ManifestSerializer(manifest, context=self.context).data
+
+    @extend_schema_field(ManifestSerializer(allow_null=True))
+    def get_squeezed_datafile(self, obj: Topography) -> dict | None:
+        return self._manifest(derived_files.squeezed_datafile(obj))
+
+    @extend_schema_field(ManifestSerializer(allow_null=True))
+    def get_thumbnail(self, obj: Topography) -> dict | None:
+        return self._manifest(derived_files.thumbnail(obj))
 
     def get_is_metadata_complete(self, obj: Topography) -> bool:
         return obj.is_metadata_complete
