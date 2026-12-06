@@ -18,6 +18,8 @@ from topobank_rest_api.supplib.serializers import (
 
 from ...properties.serializers import PropertiesField
 from ...taskapp.serializers import TaskStateModelSerializer
+from .. import derived as derived_files
+from ..derived import DerivedManifestField, DerivedModelRelatedField
 
 
 class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
@@ -37,6 +39,7 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
             "squeezed_datafile",
             "thumbnail",
             "deepzoom",
+            "derived",
             "datafile_format",
             "channel_names",
             "created_at",
@@ -95,9 +98,16 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
         view_name="manager:surface-v2-detail", queryset=Surface.objects.all()
     )
     datafile = ManifestField(read_only=True)
-    squeezed_datafile = ManifestField(read_only=True)
-    thumbnail = ManifestField(read_only=True)
-    deepzoom = ModelRelatedField(view_name="files:folder-api-detail", read_only=True)
+    # All files that processing derived from the data file, `{filename: manifest}`
+    derived = ModelRelatedField(
+        view_name="files:folder-api-detail", read_only=True, allow_null=True
+    )
+    # Files in `derived`, by name
+    squeezed_datafile = DerivedManifestField(lookup=derived_files.squeezed_datafile)
+    thumbnail = DerivedManifestField(lookup=derived_files.thumbnail)
+    deepzoom = DerivedModelRelatedField(
+        view_name="files:folder-api-detail", lookup=derived_files.deepzoom
+    )
     attachments = ModelRelatedField(view_name="files:folder-api-detail", read_only=True)
 
     # Auxiliary API endpoints
@@ -218,7 +228,7 @@ class TopographySummarySerializer(serializers.ModelSerializer):
     thumbnail_url = serializers.SerializerMethodField()
 
     def get_thumbnail_url(self, obj: Topography) -> str | None:
-        thumbnail = obj.thumbnail
+        thumbnail = derived_files.thumbnail(obj)
         if thumbnail is None or not thumbnail.file:
             return None
         return thumbnail.file.url

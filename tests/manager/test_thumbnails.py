@@ -6,6 +6,8 @@ import pytest
 from django.shortcuts import reverse
 
 from topobank.manager.models import Topography
+
+from topobank_rest_api.manager.derived import thumbnail
 from topobank.testing.factories import (
     SurfaceFactory,
     Topography1DFactory,
@@ -19,7 +21,7 @@ def test_thumbnail_exists_for_new_topography():
     topo = Topography2DFactory(size_x=1, size_y=1)
     topo.refresh_cache()
     # should have a thumbnail picture
-    assert topo.thumbnail is not None
+    assert thumbnail(Topography.objects.get(pk=topo.pk)) is not None
 
 
 @pytest.mark.django_db

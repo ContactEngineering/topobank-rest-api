@@ -26,6 +26,7 @@ from topobank.supplib.versions import get_versions
 from topobank.taskapp.utils import run_task
 
 from topobank_rest_api.authorization.permissions import ObjectPermission
+from topobank_rest_api.manager.derived import prefetch_derived_files
 from topobank_rest_api.manager.filters import filter_surfaces
 from topobank_rest_api.manager.v1.permissions import TagPermission
 from topobank_rest_api.supplib.mixins import UserUpdateMixin
@@ -150,11 +151,10 @@ class TopographyViewSet(
             "permissions",
             "created_by",
             "datafile",
-            "squeezed_datafile",
-            "thumbnail",
-            "deepzoom",
+            "derived",
             "attachments",
         ).prefetch_related(
+            prefetch_derived_files(),
             "tags",
             "permissions__user_permissions__user",
         )

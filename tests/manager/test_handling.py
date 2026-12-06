@@ -18,6 +18,8 @@ from topobank.testing.factories import (
 )
 from topobank.testing.mock_auth.authorization.models import PermissionSet
 
+from topobank_rest_api.manager.derived import squeezed_datafile, thumbnail
+
 from tests.utils import upload_file, upload_topography_file
 
 filelist = [
@@ -1139,18 +1141,18 @@ def test_delete_topography(
     # store names of files in storage system
     pk = topo.pk
     topo_datafile_name = topo.datafile.file.name
-    squeezed_datafile_name = topo.squeezed_datafile.file.name
-    thumbnail_name = topo.thumbnail.file.name
+    squeezed_datafile_name = squeezed_datafile(topo).file.name
+    thumbnail_name = thumbnail(topo).file.name
 
     # check that files actually exist
     assert default_storage.exists(topo_datafile_name)
     assert default_storage.exists(squeezed_datafile_name)
     assert default_storage.exists(thumbnail_name)
-    file = topo.deepzoom.find_file("dzi.json")
+    file = topo.derived.find_file("dzi.json")
     assert file
     dzi_json = file.file.name
     assert default_storage.exists(dzi_json)
-    file = topo.deepzoom.find_file("dzi_files/0/0_0.jpg")
+    file = topo.derived.find_file("dzi_files/0/0_0.jpg")
     assert file
     dzi_0_0 = file.file.name
     assert default_storage.exists(dzi_0_0)
@@ -1261,7 +1263,7 @@ def test_delete_surface(
 
     assert Surface.objects.count() == 1
     assert PermissionSet.objects.count() == 1
-    assert ManifestSet.objects.count() == 3  # 1x deepzoom, 2x attachments
+    assert ManifestSet.objects.count() == 3  # 1x derived files, 2x attachments
     assert Manifest.objects.count() > 0
 
     response = api_client.delete(
