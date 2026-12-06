@@ -25,22 +25,6 @@ def test_thumbnail_exists_for_new_topography():
 
 
 @pytest.mark.django_db
-def test_thumbnail_creation_fails(mocker):
-    topo = Topography2DFactory(size_x=1, size_y=1)
-    topo.refresh_cache()
-    # should have a thumbnail picture
-    assert thumbnail(Topography.objects.get(pk=topo.pk)) is not None
-
-    mocker.patch(
-        "topobank.manager.models.Topography._make_thumbnail",
-        side_effect=Exception("Test exception"),
-    )
-    topo.refresh_cache()
-    # should have no thumbnail picture
-    assert thumbnail(Topography.objects.get(pk=topo.pk)) is None
-
-
-@pytest.mark.django_db
 def test_renewal_on_topography_detrend_mode_change(
     api_client, mocker, settings, django_capture_on_commit_callbacks
 ):

@@ -122,7 +122,13 @@ def test_analysis_removal_on_topography_change(
         )
     assert response.status_code == response_code, response.content
 
-    assert len(callbacks) == (1 if response_code == 200 else 0)
+    # The change dispatches the processing of the measurement. That run registers
+    # callbacks of its own (it deletes the files it replaced once it has
+    # committed), so there may be more than the one that submits the task.
+    if response_code == 200:
+        assert len(callbacks) >= 1
+    else:
+        assert len(callbacks) == 0
 
     # Check that the analysis has been deprecated
     if response_code == 200:

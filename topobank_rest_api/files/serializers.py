@@ -57,10 +57,15 @@ class ManifestSerializer(StrictFieldMixin, serializers.HyperlinkedModelSerialize
     upload_confirmed = serializers.DateTimeField(source="confirmed_at", read_only=True)
     upload_instructions = serializers.SerializerMethodField()
 
-    def __init__(self, instance=None, data=serializers.empty, **kwargs):
-        if instance:
-            instance.exists()  # Sets the actual file if not yet done
-        super().__init__(instance=instance, data=data, **kwargs)
+    def to_representation(self, instance):
+        # Records an upload that has arrived, before any field is read: a
+        # manifest created ahead of a direct-to-storage upload has no file until
+        # someone looks for it in storage, and the API is where clients ask. A
+        # manifest that has its file costs nothing here. Done here and not in
+        # `__init__`, which sees no instance when the manifest is nested in
+        # another serializer or part of a list.
+        instance.confirm_upload()
+        return super().to_representation(instance)
 
     @extend_schema_field(
         {
