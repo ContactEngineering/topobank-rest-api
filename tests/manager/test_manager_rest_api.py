@@ -108,6 +108,7 @@ def test_surface_retrieve_routes(
             "datafile": ASSERT_EQUAL_IGNORE_VALUE,
             "squeezed_datafile": ASSERT_EQUAL_IGNORE_VALUE,
             "deepzoom": ASSERT_EQUAL_IGNORE_VALUE,
+            "derived": ASSERT_EQUAL_IGNORE_VALUE,
             "tags": [],
             "task_progress": 100.0,
             "task_state": "su",
@@ -184,6 +185,7 @@ def test_surface_retrieve_routes(
             "datafile": ASSERT_EQUAL_IGNORE_VALUE,
             "squeezed_datafile": ASSERT_EQUAL_IGNORE_VALUE,
             "deepzoom": ASSERT_EQUAL_IGNORE_VALUE,
+            "derived": ASSERT_EQUAL_IGNORE_VALUE,
             "thumbnail": ASSERT_EQUAL_IGNORE_VALUE,
             "tags": [],
             "task_progress": 100.0,
@@ -318,6 +320,7 @@ def test_topography_retrieve_routes(
         "modification_datetime": topo1.updated_at.astimezone().isoformat(),
         "attachments": get_api_url(topo1.attachments, response.wsgi_request),
         "deepzoom": ASSERT_EQUAL_IGNORE_VALUE,
+        "derived": ASSERT_EQUAL_IGNORE_VALUE,
         "datafile": ASSERT_EQUAL_IGNORE_VALUE,
         "squeezed_datafile": ASSERT_EQUAL_IGNORE_VALUE,
         "permissions": {
@@ -375,6 +378,7 @@ def test_topography_retrieve_routes(
         "modification_datetime": topo2.updated_at.astimezone().isoformat(),
         "attachments": get_api_url(topo2.attachments, response.wsgi_request),
         "deepzoom": ASSERT_EQUAL_IGNORE_VALUE,
+        "derived": ASSERT_EQUAL_IGNORE_VALUE,
         "datafile": ASSERT_EQUAL_IGNORE_VALUE,
         "squeezed_datafile": ASSERT_EQUAL_IGNORE_VALUE,
         "permissions": {
