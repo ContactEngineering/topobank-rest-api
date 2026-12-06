@@ -178,7 +178,7 @@ class TopographySerializer(StrictFieldMixin, TaskStateModelSerializer):
     # Everything else
     # All files that processing derived from the data file, `{filename: manifest}`
     derived = serializers.HyperlinkedRelatedField(
-        view_name="files:folder-api-detail", read_only=True
+        view_name="files:folder-api-detail", read_only=True, allow_null=True
     )
     tags = TagRelatedManagerField(required=False)
     is_metadata_complete = serializers.SerializerMethodField()

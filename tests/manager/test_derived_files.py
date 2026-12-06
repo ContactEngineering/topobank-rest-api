@@ -20,6 +20,8 @@ from topobank_rest_api.manager.derived import (
     squeezed_datafile,
     thumbnail,
 )
+from topobank_rest_api.manager.v1.serializers import TopographySerializer
+from topobank_rest_api.manager.v2.serializers import TopographyV2Serializer
 
 ALL_FILES = ("squeezed.nc", "thumbnail.jpeg", "dzi.json", "dzi_files/0/0_0.jpg")
 
@@ -237,3 +239,21 @@ def test_topography_list_query_count(api_client, version):
         response = api_client.get(url)
     assert response.status_code == 200, response.content
     assert len(_file_queries(more)) == len(_file_queries(baseline))
+
+
+@pytest.mark.parametrize(
+    "serializer,field",
+    [
+        (TopographySerializer, "derived"),
+        (TopographySerializer, "deepzoom"),
+        (TopographyV2Serializer, "derived"),
+        (TopographyV2Serializer, "squeezed_datafile"),
+        (TopographyV2Serializer, "thumbnail"),
+        (TopographyV2Serializer, "deepzoom"),
+    ],
+)
+def test_derived_fields_are_nullable(serializer, field):
+    # Each of these is None when the file or folder is missing (see the
+    # `*_with_missing_files` tests), so the schema must say so: generated
+    # clients reject a null the schema does not allow.
+    assert serializer._declared_fields[field].allow_null

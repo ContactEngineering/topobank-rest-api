@@ -99,7 +99,9 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
     )
     datafile = ManifestField(read_only=True)
     # All files that processing derived from the data file, `{filename: manifest}`
-    derived = ModelRelatedField(view_name="files:folder-api-detail", read_only=True)
+    derived = ModelRelatedField(
+        view_name="files:folder-api-detail", read_only=True, allow_null=True
+    )
     # Files in `derived`, by name
     squeezed_datafile = DerivedManifestField(lookup=derived_files.squeezed_datafile)
     thumbnail = DerivedManifestField(lookup=derived_files.thumbnail)

@@ -100,11 +100,13 @@ def deepzoom(topography) -> PKOnlyObject | None:
 
 class DerivedFileMixin:
     """Mixin for a read-only serializer field whose value is looked up in the
-    measurement's derived folder by `lookup(topography)`."""
+    measurement's derived folder by `lookup(topography)`. The value is None
+    when the file is not there, so the field is nullable."""
 
     def __init__(self, *args, lookup, **kwargs):
         self.lookup = lookup
         kwargs["read_only"] = True
+        kwargs["allow_null"] = True
         super().__init__(*args, **kwargs)
 
     def get_attribute(self, instance):
