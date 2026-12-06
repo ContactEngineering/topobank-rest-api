@@ -15,6 +15,17 @@ Style for this changelog (keep to it so entries stay uniform):
 - Small related fixes may share one bullet. No trailing period on bullets.
 -->
 
+v1.5.0 (not yet released)
+-------------------------
+
+- BUG: A file uploaded straight to storage is confirmed when its manifest, folder
+  or measurement is requested, so clients no longer upload it again
+- MAINT: Requires topobank newer than 1.74 and Python 3.11 or newer
+- TST: The test settings enable the processing steps whose files the API serves,
+  which topobank no longer runs by default
+- CI: The tests run against SeaweedFS in place of MinIO, whose image is no
+  longer published, and on Python 3.11
+
 v1.4.0 (04Aug26)
 ----------------
 
