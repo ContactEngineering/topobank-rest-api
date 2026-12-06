@@ -1,4 +1,5 @@
 from allauth.utils import generate_unique_username
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core.exceptions import FieldDoesNotExist
 from django.db import transaction
@@ -30,16 +31,20 @@ class UserViewSet(viewsets.ModelViewSet):
         # Staff can see and search everyone
         if self.request.user.is_staff:
             if name is not None:
-                qs = qs.filter(_substring_match(name))
+                qs = qs.filter(_substring_match(name) | _exact_match(name))
             return qs
 
         # Other users see the users they work with (see `_visible_to`). A search
         # matches those by substring, and additionally finds any other user by
         # exact full name or ORCID iD, so that a dataset can be shared with
-        # someone new without making every account enumerable.
+        # someone new without making every account enumerable. The exact match
+        # applies to the list only: the details of a user stay hidden until a
+        # dataset is shared with them.
         visible = _visible_to(self.request.user)
         if name is None:
             return qs.filter(visible)
+        if self.action != "list":
+            return qs.filter(visible & _substring_match(name))
         return qs.filter((visible & _substring_match(name)) | _exact_match(name))
 
     @transaction.atomic
@@ -114,12 +119,11 @@ def _exact_match(term: str) -> Q:
             break
     orcid = orcid.upper()  # The checksum digit may be an 'X'
 
-    # The ORCID iD is the uid of the user's ORCID social account
-    try:
+    # The ORCID iD is the uid of the user's ORCID social account. Importing the
+    # models of an app that is not installed raises, hence the check.
+    if apps.is_installed("allauth.socialaccount"):
         from allauth.socialaccount.models import SocialAccount
-    except ImportError:
-        pass
-    else:
+
         q |= Q(
             id__in=SocialAccount.objects.filter(provider="orcid", uid=orcid).values(
                 "user_id"

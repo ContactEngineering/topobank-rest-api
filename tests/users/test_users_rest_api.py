@@ -147,8 +147,16 @@ def test_search_finds_unrelated_user_by_exact_name(api_client, user_alice, user_
     # ... but the exact full name does, regardless of case and whitespace
     assert _search(api_client, "Bob Marley") == {user_bob.id}
     assert _search(api_client, "  bob marley ") == {user_bob.id}
-    # Finding bob does not make his details visible yet
+    # Finding bob does not make his details visible yet, not even when the
+    # detail request carries the exact name
     assert _detail_status(api_client, user_bob) == 404
+    assert (
+        api_client.get(
+            reverse("users:user-v1-detail", kwargs={"pk": user_bob.id}),
+            {"name": "Bob Marley"},
+        ).status_code
+        == 404
+    )
 
 
 @pytest.mark.django_db
@@ -171,6 +179,15 @@ def test_search_finds_unrelated_user_by_orcid(api_client, user_alice, user_bob):
     assert _search(api_client, "0000-0001-5109-3700") == {user_carol.id}
     # Partial ORCID iDs do not match
     assert _search(api_client, "0000-0002") == set()
+
+
+@pytest.mark.django_db
+def test_staff_search_finds_user_by_orcid(api_client, user_alice, user_staff):
+    SocialAccount.objects.create(
+        user=user_alice, provider="orcid", uid="0000-0001-5109-3700"
+    )
+    api_client.force_authenticate(user_staff)
+    assert _search(api_client, "0000-0001-5109-3700") == {user_alice.id}
 
 
 @pytest.mark.django_db
