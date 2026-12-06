@@ -18,6 +18,8 @@ Style for this changelog (keep to it so entries stay uniform):
 v1.5.0 (not yet released)
 -------------------------
 
+- BUG: Users see their collaborators and find others by exact full name or ORCID
+  iD; permission panels failed to load and datasets could not be shared
 - BUG: A file uploaded straight to storage is confirmed when its manifest, folder
   or measurement is requested, so clients no longer upload it again
 - MAINT: Requires topobank newer than 1.74 and Python 3.11 or newer
