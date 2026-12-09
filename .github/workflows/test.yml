@@ -77,7 +77,6 @@ jobs:
         pip install --upgrade pip
         pip install \
           git+https://github.com/ContactEngineering/topobank.git \
-          git+https://github.com/ContactEngineering/topobank-orcid.git \
           .[dev]
 
     # Uses the boto3 that comes with topobank instead of a separately
