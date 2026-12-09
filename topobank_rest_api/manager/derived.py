@@ -13,7 +13,7 @@ from django.db.models import Prefetch, Q
 from rest_framework import serializers
 from rest_framework.relations import PKOnlyObject
 from topobank.files.models import Manifest
-from topobank.manager.steps import (
+from topobank_file_processing.files import (
     DEEPZOOM_FILENAME,
     SQUEEZED_FILENAME,
     THUMBNAIL_STEM,
