@@ -385,7 +385,7 @@ def test_upload_topography_txt(
     #
     # Also check some properties of the SurfaceTopography.Topography
     #
-    st_topo = t.topography(allow_squeezed=False)
+    st_topo = t.read(allow_squeezed=False)
     assert st_topo.physical_sizes == exp_physical_sizes
 
 
@@ -565,7 +565,7 @@ def test_upload_topography_instrument_parameters(
         #
         # Also check some properties of the SurfaceTopography.Topography
         #
-        st_topo = t.topography(allow_squeezed=False)
+        st_topo = t.read(allow_squeezed=False)
         assert st_topo.info["instrument"] == {
             "name": instrument_name,
             "parameters": clean_instrument_parameters,
@@ -785,7 +785,7 @@ def test_trying_upload_of_corrupted_topography_file(
     input_file_path = Path(FIXTURE_DATA_DIR + "/example3_corrupt.di")
     # I used the correct file "example3.di" and broke it on purpose
     # The headers are still okay, but the topography can't be read by PyCo
-    # using .topography() and leads to a "ValueError: buffer is smaller
+    # using .read() and leads to a "ValueError: buffer is smaller
     # than requested size"
 
     category = "exp"

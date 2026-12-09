@@ -23,7 +23,6 @@ def two_topos_mock_for_bandwidth(mocker, db):
         STTopoStub(bandwidth=lambda: (6, 600), unit='nm', with_cut_off=True),
         STTopoStub(bandwidth=lambda: (5, 100), unit='µm', with_cut_off=False),
     ]
-    mocker.patch('topobank.manager.models.Topography', autospec=True)
 
     reverse_patch = mocker.patch('topobank_rest_api.manager.utils.get_api_url')
     reverse_patch.side_effect = [
