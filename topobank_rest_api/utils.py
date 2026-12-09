@@ -9,13 +9,23 @@ from rest_framework.reverse import reverse
 _log = logging.getLogger(__name__)
 
 
+def storage_is_object_store() -> bool:
+    """Whether the default storage is an object store that clients upload to
+    directly, with presigned requests. Otherwise files are uploaded through
+    this app.
+
+    Asks the storage, as topobank does: a filesystem has no bucket.
+    """
+    return hasattr(default_storage, "bucket")
+
+
 def get_upload_instructions(manifest, expire=3600, method=None):
     """Generate a presigned URL for an upload directly to S3"""
     # Preserve the trailing slash after normalizing the path.
     if method is None:
         method = settings.UPLOAD_METHOD
 
-    if settings.USE_S3_STORAGE:
+    if storage_is_object_store():
         # _normalize_name attaches the MEDIA_ROOT to the path. This is
         # typically done by default_storage.path, but S3 complains that
         # it does not support absolute paths if we use this method.

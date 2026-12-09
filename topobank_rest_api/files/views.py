@@ -1,7 +1,7 @@
 import logging
 
 from django.db import transaction
-from django.http import HttpResponseBadRequest
+from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
 from rest_framework import mixins, viewsets
@@ -12,6 +12,7 @@ from topobank.authorization.models import EDIT, VIEW
 from topobank.files.models import ManifestSet, Manifest
 
 from topobank_rest_api.files.permissions import ManifestPermission
+from topobank_rest_api.utils import storage_is_object_store
 
 from .serializers import ManifestSerializer
 
@@ -70,6 +71,9 @@ class FileManifestViewSet(
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def upload_local(request, manifest_id: int):
+    # Clients upload to an object store directly
+    if storage_is_object_store():
+        raise Http404
     # Get manifest instance and authorize
     manifest = get_object_or_404(Manifest.objects.for_user(request.user, VIEW), id=manifest_id)
     # 404 if not found or no view permission

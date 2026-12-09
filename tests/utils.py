@@ -1,8 +1,9 @@
 import logging
 import requests
 
-from django.conf import settings
 from rest_framework.reverse import reverse
+
+from topobank_rest_api.utils import storage_is_object_store
 
 _log = logging.getLogger(__name__)
 
@@ -13,7 +14,7 @@ def upload_file(api_client, upload_instructions, fn):
     _log.debug(f"Upload to url: {url}, method: {method}")
     with open(fn, mode="rb") as fp:
         if method == "POST":
-            if settings.USE_S3_STORAGE:
+            if storage_is_object_store():
                 # We need to use `requests` as the upload is directly to S3, not to the
                 # Django app
                 response = requests.post(
@@ -29,7 +30,7 @@ def upload_file(api_client, upload_instructions, fn):
                 )
             assert response.status_code == 204, response.content  # Created
         elif method == "PUT":
-            if settings.USE_S3_STORAGE:
+            if storage_is_object_store():
                 # We need to use `requests` as the upload is directly to S3, not to the
                 # Django app
                 response = requests.put(
