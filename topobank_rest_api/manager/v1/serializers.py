@@ -130,6 +130,7 @@ class TopographySerializer(StrictFieldMixin, TaskStateModelSerializer):
             "instrument_name",
             "instrument_type",
             "instrument_parameters",
+            "data_history",
             "is_metadata_complete",
             "creation_datetime",
             "modification_datetime",
@@ -183,6 +184,11 @@ class TopographySerializer(StrictFieldMixin, TaskStateModelSerializer):
     tags = TagRelatedManagerField(required=False)
     is_metadata_complete = serializers.SerializerMethodField()
     permissions = serializers.SerializerMethodField()
+
+    def validate_data_history(self, value):
+        # Unknown is stored as null; an empty string (what a form sends for
+        # "not specified") means the same
+        return value or None
 
     def validate(self, data: dict) -> dict:
         read_only_fields = []
