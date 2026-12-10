@@ -131,6 +131,8 @@ class TopographySerializer(StrictFieldMixin, TaskStateModelSerializer):
             "instrument_type",
             "instrument_parameters",
             "data_history",
+            "detected_data_history",
+            "data_processing_steps",
             "is_metadata_complete",
             "creation_datetime",
             "modification_datetime",
@@ -184,6 +186,12 @@ class TopographySerializer(StrictFieldMixin, TaskStateModelSerializer):
     tags = TagRelatedManagerField(required=False)
     is_metadata_complete = serializers.SerializerMethodField()
     permissions = serializers.SerializerMethodField()
+    # How the data was processed, as the data file says; determined by the
+    # inspection of the file and not set through the API
+    detected_data_history = serializers.ChoiceField(
+        choices=Topography.DATA_HISTORY_CHOICES, read_only=True, allow_null=True
+    )
+    data_processing_steps = serializers.JSONField(read_only=True, allow_null=True)
 
     def validate_data_history(self, value):
         # Unknown is stored as null; an empty string (what a form sends for
