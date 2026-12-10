@@ -18,7 +18,7 @@ validation and flexibility for API consumers.
 from urllib.parse import urlparse
 
 from django.core.exceptions import ObjectDoesNotExist
-from django.urls import resolve
+from django.urls import Resolver404, resolve
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -423,7 +423,8 @@ class ModelRelatedField(CachedUrlRelatedField):
         'id_url_both_present': _('"id" and "url" are both present, please provide only one.'),
         'id_url_not_present': _('Either "id" or "url" must be present in the input data.'),
         'does_not_exist': _('Requested object does not exist or you lack permissions to view it.'),
-        'unexpected_input': _('Unexpected input. Input type should be of type dict, url, int.')
+        'unexpected_input': _('Unexpected input. Input type should be of type dict, url, int.'),
+        'incorrect_match': _('The URL does not point to an object of the expected type.'),
     }
 
     def __init__(
@@ -500,6 +501,7 @@ class ModelRelatedField(CachedUrlRelatedField):
         Model instance
             The corresponding model instance.
         """
+        id = url = None
         if isinstance(data, dict):
             # Parse the dict for url/id
             url = data.get("url", None)
@@ -510,26 +512,34 @@ class ModelRelatedField(CachedUrlRelatedField):
                 self.fail('id_url_both_present')
             elif not id and not url:
                 self.fail('id_url_not_present')
+            # A URL is text; an id is no boolean, which would compare equal to 0 or 1
+            if (url is not None and not isinstance(url, str)) or isinstance(id, bool):
+                self.fail('unexpected_input')
+        elif isinstance(data, int) and not isinstance(data, bool):
+            id = data
+        elif isinstance(data, str):
+            url = data
+        else:
+            self.fail('unexpected_input')
 
-        if id or isinstance(data, int):
-            # Try data as an id if id is None
-            id = id if id else data
+        if id is not None:
             try:
                 return self.get_queryset().get(id=id)
-            except ObjectDoesNotExist:
+            except (ObjectDoesNotExist, ValueError, TypeError):
                 self.fail('does_not_exist')
-        elif url or isinstance(data, str):
+        else:
             # Try as a URL
-            url = url if url else data
-            match = resolve(urlparse(url=url).path)
+            try:
+                # `urlparse` raises ValueError on a malformed URL, e.g. "http://["
+                match = resolve(urlparse(url=url).path)
+            except (Resolver404, ValueError):
+                self.fail('incorrect_match')
             if match.view_name != self.view_name:
                 self.fail('incorrect_match')
             try:
                 return self.get_queryset().get(**match.kwargs)
-            except ObjectDoesNotExist:
+            except (ObjectDoesNotExist, ValueError, TypeError):
                 self.fail('does_not_exist')
-        else:
-            self.fail('unexpected_input')
 
     def display_value(self, instance):
         """

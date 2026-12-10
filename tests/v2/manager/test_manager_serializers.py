@@ -373,7 +373,7 @@ def test_topography_v2_create_serializer_required_fields(api_rf, user_alice, one
     surface = SurfaceFactory(created_by=user_alice)
     surface.grant_permission(user_alice, "edit")
     manifest = one_line_scan.datafile
-    manifest.grant_permission(user_alice, "view")
+    manifest.grant_permission(user_alice, "full")  # her upload
 
     request = api_rf.post("/")
     request.query_params = {}

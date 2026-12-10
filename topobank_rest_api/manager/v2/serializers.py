@@ -3,6 +3,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework.reverse import reverse
 from tagulous.contrib.drf import TagRelatedManagerField
+from topobank.authorization.models import EDIT
 from topobank.files.models import Manifest
 from topobank.manager.models import Surface, Topography
 from topobank.manager.zip_model import ZipContainer
@@ -121,6 +122,16 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
     tags = TagRelatedManagerField(required=False)
     is_metadata_complete = serializers.BooleanField(read_only=True)
 
+    def validate_surface(self, value):
+        # The dataset of a measurement is fixed at creation, as in v1 (#1073).
+        # Moving it would also leave it under the permissions of its old
+        # dataset; a move needs its own action that checks both datasets.
+        if self.instance is not None and value != self.instance.surface:
+            raise serializers.ValidationError(
+                "The dataset of a measurement cannot be changed."
+            )
+        return value
+
     def validate_data_history(self, value):
         # Unknown is stored as null; an empty string (what a form sends for
         # "not specified") means the same
@@ -200,11 +211,17 @@ class TopographyV2CreateSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
 
         if request and hasattr(request, "user"):
-            # Limit queryset to surfaces where user has view permission
-            # This is the best way to allow drf to validate the permissions and
-            # return correct errors automatically.
-            self.fields["surface"].queryset = Surface.objects.for_user(request.user)
-            self.fields["datafile"].queryset = Manifest.objects.for_user(request.user)
+            # Limit the querysets to what the user may edit, so DRF rejects
+            # anything else as not found. Adding a measurement changes the
+            # dataset, as in v1; view access (which includes everything
+            # published) is not enough. The data file must be the user's own
+            # upload, not someone else's file they can merely see.
+            self.fields["surface"].queryset = Surface.objects.for_user(
+                request.user, EDIT
+            )
+            self.fields["datafile"].queryset = Manifest.objects.for_user(
+                request.user, EDIT
+            )
 
     def create(self, validated_data):
         if "permissions" not in validated_data:
