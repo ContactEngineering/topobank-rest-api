@@ -164,7 +164,7 @@ def test_topography_create_success(api_client, user_alice, handle_usage_statisti
     """Test creating a topography."""
     surface = SurfaceFactory(created_by=user_alice)
     surface.grant_permission(user_alice, "edit")
-    one_line_scan.datafile.grant_permission(user_alice, "view")
+    one_line_scan.datafile.grant_permission(user_alice, "full")  # her upload
 
     api_client.force_login(user_alice)
     url = reverse("manager:topography-v2-list")
@@ -229,7 +229,7 @@ def test_topography_create_with_tags(api_client, user_alice, handle_usage_statis
     """Test creating topography with tags."""
     surface = SurfaceFactory(created_by=user_alice)
     surface.grant_permission(user_alice, "edit")
-    one_line_scan.datafile.grant_permission(user_alice, "view")
+    one_line_scan.datafile.grant_permission(user_alice, "full")  # her upload
 
     tag1 = TagFactory(name="tag1")
     tag2 = TagFactory(name="tag2")
