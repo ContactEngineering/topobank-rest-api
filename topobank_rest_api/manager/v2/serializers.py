@@ -81,6 +81,7 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
             "instrument_name",
             "instrument_type",
             "instrument_parameters",
+            "data_history",
             "tags",
         ]
 
@@ -130,6 +131,11 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
                 "The dataset of a measurement cannot be changed."
             )
         return value
+
+    def validate_data_history(self, value):
+        # Unknown is stored as null; an empty string (what a form sends for
+        # "not specified") means the same
+        return value or None
 
     def validate(self, data):
         # Map fields to their editability checks
