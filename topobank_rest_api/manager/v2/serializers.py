@@ -80,6 +80,7 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
             "instrument_name",
             "instrument_type",
             "instrument_parameters",
+            "data_history",
             "tags",
         ]
 
@@ -119,6 +120,11 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
     # Everything else
     tags = TagRelatedManagerField(required=False)
     is_metadata_complete = serializers.BooleanField(read_only=True)
+
+    def validate_data_history(self, value):
+        # Unknown is stored as null; an empty string (what a form sends for
+        # "not specified") means the same
+        return value or None
 
     def validate(self, data):
         # Map fields to their editability checks
