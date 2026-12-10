@@ -2,6 +2,7 @@
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework import status
 from topobank.analysis.models import WorkflowResult
 from topobank.testing.factories import AnalysisFactory, Topography1DFactory
@@ -89,13 +90,17 @@ def test_named_result_list_hides_results_of_others(
 def test_pending_list_hides_results_of_others(
     api_client, user_bob, results_of_alice_and_bob, handle_usage_statistics
 ):
-    alice_result, _ = results_of_alice_and_bob
-    WorkflowResult.objects.filter(pk=alice_result.pk).update(
-        task_state=WorkflowResult.PENDING
-    )
+    # Both results are pending: a recent submission time keeps
+    # `get_task_state()` from reporting them as failed (see test_query_pending)
+    WorkflowResult.objects.filter(
+        pk__in=[r.pk for r in results_of_alice_and_bob]
+    ).update(task_state=WorkflowResult.PENDING, task_submission_time=timezone.now())
+    alice_result, bob_result = results_of_alice_and_bob
 
     api_client.force_login(user_bob)
     response = api_client.get(reverse("analysis:pending"))
 
     assert response.status_code == status.HTTP_200_OK
-    assert alice_result.id not in _ids(response.data)
+    ids = _ids(response.data)
+    assert bob_result.id in ids
+    assert alice_result.id not in ids
