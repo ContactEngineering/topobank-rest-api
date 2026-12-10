@@ -1,1 +1,1 @@
-Measurements show how their data was processed as their data file says, as the read-only `detected_data_history` and `data_processing_steps`
+The API reports the data history detected in a measurement's file and the processing steps it lists
