@@ -57,6 +57,9 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
             "detrend_parameters",
             "is_periodic_editable",
             "is_metadata_complete",
+            # How the data was processed, as the data file says
+            "detected_data_history",
+            "data_processing_steps",
         ]
         fields = read_only_fields + [
             "surface",

@@ -119,6 +119,8 @@ def test_topography_v2_serializer_editable_fields(api_rf, user_alice, one_line_s
     assert "instrument_type" in data
     assert "instrument_parameters" in data
     assert "data_history" in data
+    assert "detected_data_history" in data
+    assert "data_processing_steps" in data
     assert "tags" in data
     assert "surface" in data
     assert "attachments" in data
