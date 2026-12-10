@@ -84,7 +84,25 @@ def test_resending_the_same_dataset_is_accepted(
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("value", ["not a url", "http://testserver/nowhere/", True, 1.5])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "not a url",
+        "http://testserver/nowhere/",
+        True,
+        1.5,
+        # `urlparse` raises on these
+        "http://[",
+        {"url": "http://["},
+        # No text where a URL is expected
+        {"url": 123},
+        {"url": ["http://testserver/"]},
+        # A boolean would be taken as id 0 or 1
+        {"id": True},
+        {"id": "abc"},
+        {"id": [1]},
+    ],
+)
 def test_malformed_dataset_reference_is_a_validation_error(
     api_client, user_alice, measurement_of_alice, handle_usage_statistics, value
 ):

@@ -1,1 +1,1 @@
-Measurements can no longer be moved to another dataset through API v2, as in v1, and adding one to a dataset or from a data file requires edit permission on it; malformed references to a related object are rejected instead of failing with a server error
+API v2 no longer lets a measurement move to another dataset, and adding one needs edit permission on the dataset and data file

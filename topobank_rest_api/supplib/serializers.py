@@ -512,6 +512,9 @@ class ModelRelatedField(CachedUrlRelatedField):
                 self.fail('id_url_both_present')
             elif not id and not url:
                 self.fail('id_url_not_present')
+            # A URL is text; an id is no boolean, which would compare equal to 0 or 1
+            if (url is not None and not isinstance(url, str)) or isinstance(id, bool):
+                self.fail('unexpected_input')
         elif isinstance(data, int) and not isinstance(data, bool):
             id = data
         elif isinstance(data, str):
@@ -527,14 +530,15 @@ class ModelRelatedField(CachedUrlRelatedField):
         else:
             # Try as a URL
             try:
+                # `urlparse` raises ValueError on a malformed URL, e.g. "http://["
                 match = resolve(urlparse(url=url).path)
-            except Resolver404:
+            except (Resolver404, ValueError):
                 self.fail('incorrect_match')
             if match.view_name != self.view_name:
                 self.fail('incorrect_match')
             try:
                 return self.get_queryset().get(**match.kwargs)
-            except ObjectDoesNotExist:
+            except (ObjectDoesNotExist, ValueError, TypeError):
                 self.fail('does_not_exist')
 
     def display_value(self, instance):
