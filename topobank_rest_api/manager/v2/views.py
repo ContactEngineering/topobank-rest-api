@@ -1,19 +1,27 @@
 from collections import defaultdict
 
 from django.db import transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Count, IntegerField, OuterRef, Prefetch, Q, Subquery
+from django.db.models.functions import Coalesce
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import backends
-from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    extend_schema,
+    extend_schema_view,
+    inline_serializer,
+)
 from notifications.signals import notify
-from rest_framework import mixins, viewsets
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework import mixins, serializers, status, viewsets
+from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.reverse import reverse
 from topobank.authorization import get_permission_model
-from topobank.manager.models import Surface, Topography
+from topobank.authorization.models import FULL
+from topobank.manager.models import RestoreError, Surface, Topography
 from topobank.manager.zip_model import ZipContainer
 from topobank.taskapp.utils import run_task
 
@@ -30,6 +38,8 @@ from topobank_rest_api.supplib.mixins import UserUpdateMixin
 from topobank_rest_api.supplib.pagination import TopobankPaginator
 
 from .serializers import (
+    DeletedSurfaceV2Serializer,
+    DeletedTopographyV2Serializer,
     SurfaceV2Serializer,
     TopographyV2CreateSerializer,
     TopographyV2Serializer,
@@ -494,3 +504,94 @@ def upload_zip_finish(request: Request, pk: int):
     return Response(
         ZipContainerV2Serializer(zip_container, context={"request": request}).data
     )
+
+
+class _RecycleBinViewSet(
+    mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet
+):
+    """Deleted items the user can restore, i.e. has full permission on (as
+    for deleting them), until the custodian removes them for good."""
+
+    permission_classes = [IsAuthenticated]
+    pagination_class = TopobankPaginator
+    detail_view_name = None
+
+    def _deleted(self):
+        raise NotImplementedError
+
+    def get_queryset(self):
+        return (
+            self._deleted()
+            .for_user(self.request.user, FULL)
+            .select_related("deleted_by")
+            .order_by("-deleted_at", "id")
+        )
+
+    @extend_schema(
+        request=None,
+        responses={
+            200: inline_serializer(
+                "RestoredItem",
+                fields={
+                    "id": serializers.IntegerField(),
+                    "url": serializers.URLField(),
+                },
+            ),
+            409: inline_serializer(
+                "RestoreConflict", fields={"message": serializers.CharField()}
+            ),
+        },
+    )
+    @action(detail=True, methods=["POST"])
+    def restore(self, request, pk=None):
+        """Restore the item. Answers 409 if it cannot be restored (a measurement
+        whose dataset is deleted)."""
+        instance = self.get_object()
+        try:
+            instance.restore()
+        except RestoreError as exc:
+            return Response({"message": str(exc)}, status=status.HTTP_409_CONFLICT)
+        return Response(
+            {
+                "id": instance.id,
+                "url": reverse(
+                    self.detail_view_name,
+                    kwargs={"pk": instance.id},
+                    request=request,
+                ),
+            }
+        )
+
+
+class DeletedSurfaceViewSet(_RecycleBinViewSet):
+    serializer_class = DeletedSurfaceV2Serializer
+    detail_view_name = "manager:surface-v2-detail"
+
+    def _deleted(self):
+        # A subquery, so that the joins of the permission filter cannot
+        # multiply the count
+        deleted_with_it = (
+            Topography.all_objects.filter(
+                surface=OuterRef("pk"), deleted_at=OuterRef("deleted_at")
+            )
+            .order_by()
+            .values("surface")
+            .annotate(n=Count("id"))
+            .values("n")
+        )
+        return Surface.all_objects.filter(deleted_at__isnull=False).annotate(
+            nb_measurements=Coalesce(
+                Subquery(deleted_with_it, output_field=IntegerField()), 0
+            )
+        )
+
+
+class DeletedTopographyViewSet(_RecycleBinViewSet):
+    serializer_class = DeletedTopographyV2Serializer
+    detail_view_name = "manager:topography-v2-detail"
+
+    def _deleted(self):
+        # Measurements deleted with their dataset are restored with it
+        return Topography.all_objects.filter(
+            deleted_at__isnull=False, surface__deleted_at__isnull=True
+        ).select_related("surface")
