@@ -6,9 +6,14 @@ from django.db.models.functions import Coalesce
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import backends
-from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    extend_schema,
+    extend_schema_view,
+    inline_serializer,
+)
 from notifications.signals import notify
-from rest_framework import mixins, status, viewsets
+from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.request import Request
@@ -522,7 +527,21 @@ class _RecycleBinViewSet(
             .order_by("-deleted_at", "id")
         )
 
-    @extend_schema(request=None, responses={200: None, 409: None})
+    @extend_schema(
+        request=None,
+        responses={
+            200: inline_serializer(
+                "RestoredItem",
+                fields={
+                    "id": serializers.IntegerField(),
+                    "url": serializers.URLField(),
+                },
+            ),
+            409: inline_serializer(
+                "RestoreConflict", fields={"message": serializers.CharField()}
+            ),
+        },
+    )
     @action(detail=True, methods=["POST"])
     def restore(self, request, pk=None):
         """Restore the item. Answers 409 if it cannot be restored (a measurement

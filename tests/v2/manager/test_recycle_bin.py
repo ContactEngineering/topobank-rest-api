@@ -86,6 +86,33 @@ def test_restore_dataset(api_client, user_alice):
 
 
 @pytest.mark.django_db
+def test_measurement_deleted_before_its_dataset_stays_in_the_recycle_bin(
+    api_client, user_alice
+):
+    surface = SurfaceFactory(created_by=user_alice)
+    early = Topography1DFactory(surface=surface, name="early", created_by=user_alice)
+    late = Topography1DFactory(surface=surface, name="late", created_by=user_alice)
+    early.lazy_delete(deleted_by=user_alice)
+    Surface.objects.get(pk=surface.pk).lazy_delete(deleted_by=user_alice)
+
+    api_client.force_login(user_alice)
+    (entry,) = _results(api_client.get(reverse("manager:deleted-surface-v2-list")))
+    assert entry["id"] == surface.id
+    # Only the measurement deleted with the dataset is counted
+    assert entry["nb_measurements"] == 1
+
+    response = api_client.post(
+        reverse("manager:deleted-surface-v2-restore", kwargs={"pk": surface.id})
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert Topography.objects.filter(pk=late.pk).exists()
+    assert not Topography.objects.filter(pk=early.pk).exists()
+    # The measurement deleted on its own is now listed in the recycle bin
+    results = _results(api_client.get(reverse("manager:deleted-topography-v2-list")))
+    assert [r["id"] for r in results] == [early.id]
+
+
+@pytest.mark.django_db
 def test_restore_measurement(api_client, user_alice):
     topo = _deleted_measurement(user_alice)
 
