@@ -4,7 +4,7 @@ from collections import defaultdict
 import pydantic
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Case, F, Max, Sum, Value, When
+from django.db.models import Case, Count, F, Max, Sum, Value, When
 from django.http import Http404, HttpResponseBadRequest
 from drf_spectacular.utils import (
     OpenApiParameter,
@@ -22,7 +22,8 @@ from rest_framework.response import Response
 from topobank.analysis.models import Configuration, Workflow, WorkflowResult
 from topobank.analysis.registry import get_implementation, get_workflow_names
 from topobank.analysis.utils import filter_and_order_analyses
-from topobank.manager.models import Surface
+from topobank.files.models import Manifest
+from topobank.manager.models import Surface, Topography
 from topobank.manager.utils import demangle_content_type
 
 from topobank_rest_api.analysis.display_units import (
@@ -431,6 +432,42 @@ def series_card_view(request, **kwargs):
     # The metadata is prepared here, the data itself will be retrieved
     # by an AJAX request. The url for this request is also prepared here.
     #
+    # Everything the loop below would otherwise look up once per result, or once
+    # per data series, fetched up front: how many measurements each surface has,
+    # and the manifests of all series files. A card shows every measurement of a
+    # dataset, so lookups per result add up to hundreds of queries.
+    num_topographies_by_surface = dict(
+        Topography.objects.filter(
+            surface_id__in={
+                a.subject_topography.surface_id
+                for a in analyses_success_list
+                if a.subject_topography is not None
+            }
+        )
+        .values_list("surface_id")
+        .annotate(n=Count("id"))
+    )
+    series_manifests = {
+        (m.folder_id, m.filename): m
+        for m in Manifest.objects.filter(
+            folder_id__in={
+                a.folder_id for a in analyses_success_list if a.folder_id is not None
+            },
+            filename__startswith="series-",
+        )
+    }
+
+    # The URL of a series file, as `ManifestSerializer` gives it. A serializer
+    # builds its fields anew for every instance, which for a few hundred series
+    # takes longer than everything else here, so the one field needed is built once.
+    manifest_file_field = ManifestSerializer(context={"request": request}).fields[
+        "file"
+    ]
+
+    def _series_url(manifest):
+        manifest.confirm_upload()  # as `ManifestSerializer.to_representation`
+        return manifest_file_field.to_representation(manifest.file)
+
     nb_data_points = 0
     for workflow_idx, analysis in enumerate(analyses_success_list):
         #
@@ -445,7 +482,10 @@ def series_card_view(request, **kwargs):
         parent_analysis = None
         if (
             is_topography_analysis
-            and analysis.subject_topography.surface.num_topographies() > 1
+            and num_topographies_by_surface.get(
+                analysis.subject_topography.surface_id, 0
+            )
+            > 1
         ):
             for a in analyses_success_list:
                 if (
@@ -505,9 +545,13 @@ def series_card_view(request, **kwargs):
                 continue
 
         for series_idx, s in enumerate(series_metadata):
-            series_json_manifest = analysis.folder.find_file(
-                f"series-{series_idx}.json"
-            )
+            filename = f"series-{series_idx}.json"
+            try:
+                series_json_manifest = series_manifests[(analysis.folder_id, filename)]
+            except KeyError:
+                raise Manifest.DoesNotExist(
+                    f"Result {analysis.id} has no file {filename}."
+                )
             series_name = s["name"] if "name" in s else f"{series_idx}"
             series_name_idx = series_names.index(series_name)
 
@@ -549,9 +593,7 @@ def series_card_view(request, **kwargs):
                     "hasParent": has_parent,  # can be used for the legend
                     "xScaleFactor": analysis_xscale,
                     "yScaleFactor": analysis_yscale,
-                    "url": ManifestSerializer(
-                        series_json_manifest, context={"request": request}
-                    ).data["file"],
+                    "url": _series_url(series_json_manifest),
                     "width": line_width,
                     "alpha": alpha,
                     "visible": series_name_idx
