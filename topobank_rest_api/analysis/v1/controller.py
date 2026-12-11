@@ -3,6 +3,7 @@ from collections import defaultdict
 from functools import reduce
 
 from topobank.analysis.controller import AnalysisController as CoreAnalysisController
+from topobank.analysis.models import WorkflowResult
 from topobank.manager.utils import dict_from_base64
 
 from ..serializers import ResultSerializer
@@ -12,6 +13,17 @@ _log = logging.getLogger(__name__)
 
 class AnalysisController(CoreAnalysisController):
     """Retrieve and toggle status of analyses"""
+
+    # Everything a result is serialized and plotted with, fetched together with
+    # the results: one query instead of one per result and relation. A card
+    # shows every measurement of a dataset, and large datasets have hundreds.
+    queryset = WorkflowResult.objects.all().select_related(
+        "subject_topography__surface",
+        "subject_surface",
+        "subject_tag",
+        "created_by",
+        "folder",
+    )
 
     def __init__(
         self,
@@ -188,12 +200,13 @@ class AnalysisController(CoreAnalysisController):
             context = None
         else:
             context = {"request": request}
-        return [
-            ResultSerializer(analysis, context=context).data
-            for analysis in self.get(
-                task_states=task_states, has_result_file=has_result_file
-            )
-        ]
+        # One serializer for the whole list: it builds its fields once, not once
+        # per result.
+        return ResultSerializer(
+            self.get(task_states=task_states, has_result_file=has_result_file),
+            many=True,
+            context=context,
+        ).data
 
     def get_context(self, task_states=None, has_result_file=None, request=None):
         """
