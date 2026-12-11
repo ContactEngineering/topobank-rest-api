@@ -311,7 +311,10 @@ def series_card_view(request, **kwargs):
         s = a.subject
         subject_name = s.label.replace("'", "&apos;")
         if isinstance(s, Surface):
-            subject_name = f"Average of »{subject_name}«"
+            # A result says how it summarizes the measurements, if not by their
+            # mean (e.g. topobank-statistics reports their median)
+            aggregate = (a.result_metadata or {}).get("aggregate", "average")
+            subject_name = f"{aggregate.capitalize()} of »{subject_name}«"
             has_at_least_one_surface_subject = True
         subject_names.append(subject_name)
 
