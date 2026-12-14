@@ -850,62 +850,40 @@ def test_surface_list_own_or_shared_is_empty_for_anonymous(
     assert response.data["count"] == 0
 
 
-# TopographyViewSet Tests - Scan line alignment
+# TopographyViewSet Tests - Detrend modes for maps only (scan line alignment)
+
+_MAP_ONLY_DETREND_MODES = getattr(Topography, "MAP_ONLY_DETREND_MODES", ())
+_needs_map_only_modes = pytest.mark.skipif(
+    not _MAP_ONLY_DETREND_MODES,
+    reason="the installed topobank has no detrend modes for maps only",
+)
 
 
+@_needs_map_only_modes
 @pytest.mark.django_db
-def test_topography_scan_line_alignment_round_trip(api_client, user_alice):
-    """Scan line alignment is off by default and editable with edit permission;
-    turning it on is a new version of the data."""
+def test_topography_map_only_detrend_mode_round_trip(api_client, user_alice):
+    """Editable with edit permission; a new version of the data."""
     from topobank.testing.factories import Topography2DFactory
 
+    mode = _MAP_ONLY_DETREND_MODES[0]
     surface = SurfaceFactory(created_by=user_alice)
     topo = Topography2DFactory(surface=surface, size_x=1, size_y=1)
     topo.grant_permission(user_alice, "edit")
     api_client.force_login(user_alice)
     url = reverse("manager:topography-v2-detail", kwargs={"pk": topo.id})
 
-    response = api_client.get(url)
-    assert response.status_code == status.HTTP_200_OK
-    assert response.data["scan_line_alignment"] == "off"
-    assert response.data["scan_line_alignment_degree"] == 1
-
-    data = {"scan_line_alignment": "y", "scan_line_alignment_degree": 2}
-    response = api_client.patch(url, data, format="json")
+    response = api_client.patch(url, {"detrend_mode": mode}, format="json")
 
     assert response.status_code == status.HTTP_200_OK, response.data
-    assert response.data["scan_line_alignment"] == "y"
-    assert response.data["scan_line_alignment_degree"] == 2
+    assert response.data["detrend_mode"] == mode
     stored = Topography.objects.get(pk=topo.pk)
-    assert (stored.scan_line_alignment, stored.scan_line_alignment_degree) == ("y", 2)
+    assert stored.detrend_mode == mode
     assert stored.data_version == 2
 
 
+@_needs_map_only_modes
 @pytest.mark.django_db
-@pytest.mark.parametrize(
-    "data",
-    [
-        {"scan_line_alignment": "z"},
-        {"scan_line_alignment_degree": 3},
-    ],
-)
-def test_topography_scan_line_alignment_unknown_value(api_client, user_alice, data):
-    from topobank.testing.factories import Topography2DFactory
-
-    surface = SurfaceFactory(created_by=user_alice)
-    topo = Topography2DFactory(surface=surface, size_x=1, size_y=1)
-    topo.grant_permission(user_alice, "edit")
-    api_client.force_login(user_alice)
-    url = reverse("manager:topography-v2-detail", kwargs={"pk": topo.id})
-
-    response = api_client.patch(url, data, format="json")
-
-    assert response.status_code == status.HTTP_400_BAD_REQUEST
-    assert Topography.objects.get(pk=topo.pk).scan_line_alignment == "off"
-
-
-@pytest.mark.django_db
-def test_topography_scan_line_alignment_needs_edit_permission(
+def test_topography_map_only_detrend_mode_needs_edit_permission(
     api_client, user_alice, user_bob
 ):
     from topobank.testing.factories import Topography2DFactory
@@ -916,20 +894,20 @@ def test_topography_scan_line_alignment_needs_edit_permission(
     api_client.force_login(user_alice)
     url = reverse("manager:topography-v2-detail", kwargs={"pk": topo.id})
 
-    response = api_client.get(url)
-    assert response.data["scan_line_alignment"] == "off"
-    response = api_client.patch(url, {"scan_line_alignment": "x"}, format="json")
+    response = api_client.patch(
+        url, {"detrend_mode": _MAP_ONLY_DETREND_MODES[0]}, format="json"
+    )
 
     assert response.status_code == status.HTTP_403_FORBIDDEN
-    assert Topography.objects.get(pk=topo.pk).scan_line_alignment == "off"
+    assert Topography.objects.get(pk=topo.pk).detrend_mode == "center"
 
 
+@_needs_map_only_modes
 @pytest.mark.django_db
-def test_topography_scan_line_alignment_of_a_line_scan(
+def test_topography_map_only_detrend_mode_of_a_line_scan(
     api_client, user_alice, one_line_scan
 ):
-    """A line scan has no scan lines to align: turning it on is refused, off is
-    accepted."""
+    """Refused for a line scan, whose other detrend modes are still accepted."""
     one_line_scan.created_by = user_alice
     one_line_scan.save()
     one_line_scan.grant_permission(user_alice, "edit")
@@ -938,14 +916,11 @@ def test_topography_scan_line_alignment_of_a_line_scan(
     api_client.force_login(user_alice)
     url = reverse("manager:topography-v2-detail", kwargs={"pk": one_line_scan.id})
 
-    response = api_client.patch(url, {"scan_line_alignment": "x"}, format="json")
-    assert response.status_code == status.HTTP_400_BAD_REQUEST
-    assert "scan_line_alignment" in response.data
-    assert Topography.objects.get(pk=one_line_scan.pk).scan_line_alignment == "off"
+    for mode in _MAP_ONLY_DETREND_MODES:
+        response = api_client.patch(url, {"detrend_mode": mode}, format="json")
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "detrend_mode" in response.data
+    assert Topography.objects.get(pk=one_line_scan.pk).detrend_mode == "height"
 
-    response = api_client.patch(
-        url,
-        {"scan_line_alignment": "off", "scan_line_alignment_degree": 0},
-        format="json",
-    )
+    response = api_client.patch(url, {"detrend_mode": "center"}, format="json")
     assert response.status_code == status.HTTP_200_OK, response.data

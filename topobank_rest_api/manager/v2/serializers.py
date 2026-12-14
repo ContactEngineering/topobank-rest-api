@@ -75,8 +75,6 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
             "height_scale",
             "fill_undefined_data_mode",
             "detrend_mode",
-            "scan_line_alignment",
-            "scan_line_alignment_degree",
             "resolution_x",
             "resolution_y",
             "bandwidth_lower",
@@ -165,17 +163,16 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
                 f"{s} {'is' if len(read_only_fields) == 1 else 'are'} given by the data file and cannot be set"
             )
 
-        # A line scan has a single scan line, which there is nothing to align
-        # with. Known as one once inspected; before that, processing reads a
-        # line scan unaligned whatever the setting.
+        # Detrend modes for maps only, e.g. those that align scan lines, are
+        # refused for a measurement known to be a line scan (once inspected).
+        # A topobank without such modes names none.
         if (
-            data.get("scan_line_alignment", Topography.SCAN_LINE_ALIGNMENT_OFF)
-            != Topography.SCAN_LINE_ALIGNMENT_OFF
+            data.get("detrend_mode") in getattr(Topography, "MAP_ONLY_DETREND_MODES", ())
             and self.instance.resolution_x is not None
             and self.instance.resolution_y is None
         ):
             raise serializers.ValidationError(
-                {"scan_line_alignment": "A line scan has no scan lines to align."}
+                {"detrend_mode": "This detrend mode is for maps; a line scan has a single scan line."}
             )
 
         return super().validate(data)

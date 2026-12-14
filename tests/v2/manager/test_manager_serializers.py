@@ -109,8 +109,6 @@ def test_topography_v2_serializer_editable_fields(api_rf, user_alice, one_line_s
     assert "height_scale" in data
     assert "fill_undefined_data_mode" in data
     assert "detrend_mode" in data
-    assert "scan_line_alignment" in data
-    assert "scan_line_alignment_degree" in data
     assert "resolution_x" in data
     assert "resolution_y" in data
     assert "bandwidth_lower" in data
