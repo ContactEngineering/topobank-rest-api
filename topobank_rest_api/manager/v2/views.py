@@ -8,7 +8,8 @@ from django_filters.rest_framework import backends
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from notifications.signals import notify
 from rest_framework import mixins, viewsets
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -30,6 +31,7 @@ from topobank_rest_api.supplib.mixins import UserUpdateMixin
 from topobank_rest_api.supplib.pagination import TopobankPaginator
 
 from .serializers import (
+    MeasurementOrderSerializer,
     SurfaceV2Serializer,
     TopographyV2CreateSerializer,
     TopographyV2Serializer,
@@ -115,6 +117,36 @@ class SurfaceViewSet(UserUpdateMixin, viewsets.ModelViewSet):
     def perform_update(self, serializer):
         return super().perform_update(serializer)
 
+    @extend_schema(
+        description="Set the order of the measurements of this dataset, in "
+                    "which they are listed, exported and plotted. Requires "
+                    "edit permission on the dataset.",
+        request=MeasurementOrderSerializer,
+        responses={200: MeasurementOrderSerializer},
+    )
+    @action(
+        detail=True,
+        methods=["POST"],
+        url_path="measurement-order",
+        url_name="measurement-order",
+    )
+    def measurement_order(self, request, pk=None):
+        # `ObjectPermission` requires edit permission for a POST
+        surface = self.get_object()
+        serializer = MeasurementOrderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            surface.set_measurement_order(serializer.validated_data["measurements"])
+        except ValueError as exc:
+            raise ValidationError({"measurements": [str(exc)]})
+        return Response(
+            {
+                "measurements": list(
+                    surface.topography_set.values_list("id", flat=True)
+                )
+            }
+        )
+
     @transaction.atomic
     def perform_create(self, serializer):
         instance = super().perform_create(serializer)
@@ -169,7 +201,7 @@ class TopographyViewSet(UserUpdateMixin, viewsets.ModelViewSet):
             'tags',
             'permissions__user_permissions',
             'permissions__user_permissions__user',
-        ).order_by('name')
+        )  # The default ordering lists each dataset's measurements in their order
 
     def get_serializer_class(self):
         if self.action == 'create':
