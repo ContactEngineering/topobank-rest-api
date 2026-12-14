@@ -75,6 +75,8 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
             "height_scale",
             "fill_undefined_data_mode",
             "detrend_mode",
+            "scan_line_alignment",
+            "scan_line_alignment_degree",
             "resolution_x",
             "resolution_y",
             "bandwidth_lower",
@@ -161,6 +163,19 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
             s = ", ".join([f"`{name}`" for name in read_only_fields])
             raise serializers.ValidationError(
                 f"{s} {'is' if len(read_only_fields) == 1 else 'are'} given by the data file and cannot be set"
+            )
+
+        # A line scan has a single scan line, which there is nothing to align
+        # with. Known as one once inspected; before that, processing reads a
+        # line scan unaligned whatever the setting.
+        if (
+            data.get("scan_line_alignment", Topography.SCAN_LINE_ALIGNMENT_OFF)
+            != Topography.SCAN_LINE_ALIGNMENT_OFF
+            and self.instance.resolution_x is not None
+            and self.instance.resolution_y is None
+        ):
+            raise serializers.ValidationError(
+                {"scan_line_alignment": "A line scan has no scan lines to align."}
             )
 
         return super().validate(data)
