@@ -163,6 +163,18 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
                 f"{s} {'is' if len(read_only_fields) == 1 else 'are'} given by the data file and cannot be set"
             )
 
+        # Detrend modes for maps only, e.g. those that align scan lines, are
+        # refused for a measurement known to be a line scan (once inspected).
+        # A topobank without such modes names none.
+        if (
+            data.get("detrend_mode") in getattr(Topography, "MAP_ONLY_DETREND_MODES", ())
+            and self.instance.resolution_x is not None
+            and self.instance.resolution_y is None
+        ):
+            raise serializers.ValidationError(
+                {"detrend_mode": "This detrend mode is for maps; a line scan has a single scan line."}
+            )
+
         return super().validate(data)
 
     @extend_schema_field(
