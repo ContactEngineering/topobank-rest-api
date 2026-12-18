@@ -2,7 +2,6 @@ import logging
 from collections import defaultdict
 
 import pydantic
-from django.conf import settings
 from django.db import transaction
 from django.db.models import Case, Count, F, Max, Sum, Value, When
 from django.http import Http404, HttpResponseBadRequest
@@ -377,7 +376,6 @@ def series_card_view(request, **kwargs):
             "yAxisLabel": y_axis_label,
             "xAxisType": _get_axis_type("xscale"),
             "yAxisType": _get_axis_type("yscale"),
-            "outputBackend": settings.BOKEH_OUTPUT_BACKEND,
         }
     )
 
