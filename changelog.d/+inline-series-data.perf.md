@@ -1,0 +1,1 @@
+The series card sends the data of each series it has a copy of in the database along with its data source, so a plot needs no request per series to the object store; it reads results through `WorkflowResult.result`

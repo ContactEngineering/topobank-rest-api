@@ -20,8 +20,8 @@ from topobank_rest_api.analysis.display_units import (
 
 
 def _analysis(metadata):
-    """Something with a `result_metadata`, which is all `series_extents` reads."""
-    return types.SimpleNamespace(result_metadata=metadata)
+    """Something with a `result`, which is all `series_extents` reads."""
+    return types.SimpleNamespace(result=metadata)
 
 
 def _axes(x_unit, y_unit, extents, x_scale="linear", y_scale="linear"):
@@ -252,19 +252,17 @@ class TestContractWithTopobank:
     """The extent is written in `topobank` and read here, so the two have to agree
     on the key. This fails if either side renames it."""
 
-    def test_reads_what_wrap_series_writes(self):
-        from topobank.analysis.legacy.workflows import wrap_series
+    def test_reads_what_series_entry_writes(self):
+        from topobank.analysis.workflows import series_entry
 
-        wrapped = wrap_series(
-            [{"name": "Height distribution", "x": [0.0, 1e-4], "y": [0.0, 2.0]}]
-        )
-        # `store_split_dict` merges the supplementary dict into the series entry of
-        # result.json, next to the reference to the separate file.
         metadata = {
             "xunit": "mm",
             "yunit": "mm⁻¹",
             "series": [
-                {"__external__": f"{w.name}.json", **w.supplementary} for w in wrapped
+                series_entry(
+                    {"name": "Height distribution", "x": [0.0, 1e-4], "y": [0.0, 2.0]},
+                    "series-0.json",
+                )
             ],
         }
         analyses = [_analysis(metadata)]
