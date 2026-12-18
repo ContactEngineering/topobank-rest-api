@@ -1,3 +1,4 @@
+import json
 import logging
 from collections import defaultdict
 
@@ -246,6 +247,13 @@ def named_result(request):
     )
 
 
+def _series_filename(entry, index):
+    """The name of the file of a data series, from its entry in the result.
+    An entry without it has its series in `series-<i>.json`, as `wrap_series`
+    named them."""
+    return entry.get("file") or f"series-{index}.json"
+
+
 @extend_schema(
     description="Get series card view data for plotting workflow results",
     request=None,
@@ -312,7 +320,7 @@ def series_card_view(request, **kwargs):
         if isinstance(s, Surface):
             # A result says how it summarizes the measurements, if not by their
             # mean (e.g. topobank-statistics reports their median)
-            aggregate = (a.result_metadata or {}).get("aggregate", "average")
+            aggregate = (a.result or {}).get("aggregate", "average")
             subject_name = f"{aggregate.capitalize()} of »{subject_name}«"
             has_at_least_one_surface_subject = True
         subject_names.append(subject_name)
@@ -320,11 +328,9 @@ def series_card_view(request, **kwargs):
     #
     # Use first analysis to determine some properties for the whole plot
     #
-    # The metadata is enough: everything read here sits at the top level of
-    # result.json. Both properties read that one file from the object store, but
-    # `result` also unsplits it, which fetches every data series of this analysis
-    # as a separate object — none of which is needed for a unit or a label.
-    first_analysis_result = analyses_success_list[0].result_metadata
+    # Everything read here sits at the top level of the result, which comes from
+    # the database; the data series are files of their own and not read here.
+    first_analysis_result = analyses_success_list[0].result
     xunit = first_analysis_result["xunit"] if "xunit" in first_analysis_result else "m"
     yunit = first_analysis_result["yunit"] if "yunit" in first_analysis_result else "m"
 
@@ -397,7 +403,7 @@ def series_card_view(request, **kwargs):
         if analysis.task_state != analysis.SUCCESS:
             continue  # should not happen if only called with successful analyses
 
-        series_metadata = analysis.result_metadata.get("series", [])
+        series_metadata = analysis.result.get("series", [])
         series_names.update(
             [
                 s["name"] if "name" in s else f"{i}"
@@ -429,9 +435,11 @@ def series_card_view(request, **kwargs):
     #
     # Second traversal: Prepare metadata for plotting
     #
-    # The plotting is done in Javascript on client side.
-    # The metadata is prepared here, the data itself will be retrieved
-    # by an AJAX request. The url for this request is also prepared here.
+    # The plotting is done in Javascript on client side. The metadata is
+    # prepared here. The data of a series comes along if the database has a copy
+    # of its file (see `Manifest.cached_content`); otherwise the client fetches
+    # it from the url prepared here. The url is sent in either case, for clients
+    # that do not know about the data.
     #
     # Everything the loop below would otherwise look up once per result, or once
     # per data series, fetched up front: how many measurements each surface has,
@@ -450,13 +458,25 @@ def series_card_view(request, **kwargs):
     )
     series_manifests = {
         (m.folder_id, m.filename): m
-        for m in Manifest.objects.filter(
+        for m in Manifest.with_content.filter(
             folder_id__in={
                 a.folder_id for a in analyses_success_list if a.folder_id is not None
             },
-            filename__startswith="series-",
+            filename__in={
+                _series_filename(s, i)
+                for a in analyses_success_list
+                for i, s in enumerate(a.result.get("series", []))
+            },
         )
     }
+
+    def _series_data(manifest):
+        """The data of a series, if the database has a copy of its file."""
+        if manifest.cached_content is None:
+            return None
+        # Series files write non-finite values as null, but a JSON response
+        # cannot carry NaN, should a file have one anyway
+        return json.loads(manifest.cached_content, parse_constant=lambda _: None)
 
     # The URL of a series file, as `ManifestSerializer` gives it. A serializer
     # builds its fields anew for every instance, which for a few hundred series
@@ -509,7 +529,7 @@ def series_card_view(request, **kwargs):
         #
         # Find out scale for data
         #
-        result_metadata = analysis.result_metadata
+        result_metadata = analysis.result
         series_metadata = result_metadata.get("series", [])
 
         messages = []
@@ -546,7 +566,7 @@ def series_card_view(request, **kwargs):
                 continue
 
         for series_idx, s in enumerate(series_metadata):
-            filename = f"series-{series_idx}.json"
+            filename = _series_filename(s, series_idx)
             try:
                 series_json_manifest = series_manifests[(analysis.folder_id, filename)]
             except KeyError:
@@ -577,7 +597,7 @@ def series_card_view(request, **kwargs):
             #
             has_parent = (parent_analysis is not None) and any(
                 s["name"] == series_name if "name" in s else f"{i}" == series_name
-                for i, s in enumerate(parent_analysis.result_metadata.get("series", []))
+                for i, s in enumerate(parent_analysis.result.get("series", []))
             )
 
             #
@@ -595,6 +615,7 @@ def series_card_view(request, **kwargs):
                     "xScaleFactor": analysis_xscale,
                     "yScaleFactor": analysis_yscale,
                     "url": _series_url(series_json_manifest),
+                    "data": _series_data(series_json_manifest),
                     "width": line_width,
                     "alpha": alpha,
                     "visible": series_name_idx

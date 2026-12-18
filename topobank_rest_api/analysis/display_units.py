@@ -243,11 +243,12 @@ def series_extents(analyses, axis):
     Parameters
     ----------
     analyses : iterable of topobank.analysis.models.WorkflowResult
-        The analyses shown on a card. This reads `result_metadata`, which is one
-        object read per analysis, and the card reads it for every analysis anyway
-        while collecting series names and conversion factors. `WorkflowResult`
-        caches it per instance, so being called first here rather than there does
-        not add a read — and it never touches the series data itself.
+        The analyses shown on a card. This reads `result`, which comes from the
+        database (or one object read per analysis for a result without a copy
+        there), and the card reads it for every analysis anyway while collecting
+        series names and conversion factors. `WorkflowResult` caches it per
+        instance, so being called first here rather than there does not add a
+        read — and it never touches the series data itself.
     axis : str
         'x' or 'y'.
 
@@ -259,7 +260,7 @@ def series_extents(analyses, axis):
     """
     extents = []
     for analysis in analyses:
-        metadata = analysis.result_metadata
+        metadata = analysis.result
         if metadata is None:
             continue
         unit = metadata.get(f"{axis}unit")
