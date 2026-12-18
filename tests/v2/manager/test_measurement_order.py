@@ -3,11 +3,7 @@
 import pytest
 from django.urls import reverse
 from rest_framework import status
-from topobank.testing.factories import (
-    SurfaceFactory,
-    Topography1DFactory,
-    UserFactory,
-)
+from topobank.testing.factories import SurfaceFactory, Topography1DFactory, UserFactory
 
 
 @pytest.fixture
@@ -66,7 +62,9 @@ def test_reorder_measurements(api_client, dataset):
     [
         lambda t: [t[0].pk, t[1].pk],  # incomplete
         lambda t: [t[0].pk, t[1].pk, t[1].pk, t[2].pk],  # duplicate
-        lambda t: [t[0].pk, t[1].pk, t[2].pk, Topography1DFactory().pk],  # foreign
+        # A measurement of another dataset in place of one of this dataset, so
+        # that the length matches
+        lambda t: [t[0].pk, t[1].pk, Topography1DFactory().pk],
         lambda t: "not a list",
     ],
 )
@@ -121,3 +119,41 @@ def test_reorder_requires_login(api_client, dataset):
         status.HTTP_401_UNAUTHORIZED,
         status.HTTP_403_FORBIDDEN,
     )
+
+
+@pytest.mark.django_db
+def test_reorder_rejects_a_deleted_measurement(api_client, dataset):
+    """A measurement marked for deletion is not part of the order; listing it
+    in place of a live one is refused, and listing the live ones succeeds."""
+    owner, surface, (t3, t1, t2) = dataset
+    api_client.force_login(owner)
+    response = api_client.delete(
+        reverse("manager:topography-v2-detail", kwargs={"pk": t2.pk})
+    )
+    assert response.status_code == status.HTTP_204_NO_CONTENT
+    assert _names(api_client, surface) == ["3", "1"]
+
+    response = api_client.post(
+        _order_url(surface), {"measurements": [t1.pk, t2.pk]}, format="json"
+    )
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert _names(api_client, surface) == ["3", "1"]
+
+    response = api_client.post(
+        _order_url(surface), {"measurements": [t1.pk, t3.pk]}, format="json"
+    )
+    assert response.status_code == status.HTTP_200_OK, response.data
+    assert response.data == {"measurements": [t1.pk, t3.pk]}
+    assert _names(api_client, surface) == ["1", "3"]
+
+
+@pytest.mark.django_db
+def test_options_describe_the_order(api_client, dataset):
+    owner, surface, _ = dataset
+    api_client.force_login(owner)
+
+    response = api_client.options(_order_url(surface))
+
+    assert response.status_code == status.HTTP_200_OK
+    fields = response.data["actions"]["POST"]
+    assert set(fields) == {"measurements"}

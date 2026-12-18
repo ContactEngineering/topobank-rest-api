@@ -58,6 +58,10 @@ class SurfaceViewSet(UserUpdateMixin, viewsets.ModelViewSet):
             )
 
     def get_queryset(self):
+        if self.action == "measurement_order":
+            # Reordering reads nothing of the dataset but its permissions; the
+            # permission filter and check still run on this (`get_object`)
+            return Surface.objects.select_related("permissions")
         # PermissionFilterBackend handles permission filtering with two-step optimization
         # We just apply business logic filters and optimizations here
         qs = Surface.objects.select_related(
@@ -129,23 +133,24 @@ class SurfaceViewSet(UserUpdateMixin, viewsets.ModelViewSet):
         methods=["POST"],
         url_path="measurement-order",
         url_name="measurement-order",
+        # So that validation and the metadata of the route (OPTIONS) describe
+        # the order, not the dataset
+        serializer_class=MeasurementOrderSerializer,
     )
     def measurement_order(self, request, pk=None):
         # `ObjectPermission` requires edit permission for a POST
         surface = self.get_object()
-        serializer = MeasurementOrderSerializer(data=request.data)
+        serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        measurements = serializer.validated_data["measurements"]
         try:
-            surface.set_measurement_order(serializer.validated_data["measurements"])
+            surface.set_measurement_order(measurements)
         except ValueError as exc:
             raise ValidationError({"measurements": [str(exc)]})
-        return Response(
-            {
-                "measurements": list(
-                    surface.topography_set.values_list("id", flat=True)
-                )
-            }
-        )
+        # The order this request stored, which the setter took exactly as given.
+        # Reading it back could return the order of another request that
+        # stored one meanwhile.
+        return Response({"measurements": measurements})
 
     @transaction.atomic
     def perform_create(self, serializer):
