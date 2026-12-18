@@ -136,6 +136,11 @@ class SurfaceViewSet(UserUpdateMixin, viewsets.ModelViewSet):
         # So that validation and the metadata of the route (OPTIONS) describe
         # the order, not the dataset
         serializer_class=MeasurementOrderSerializer,
+        # The URL identifies the dataset, so the filters of the dataset list do
+        # not apply. Some of them join measurements and could return the
+        # dataset twice, which `get_object` would refuse with a server error.
+        # Only the permission filter stays.
+        filter_backends=[PermissionFilterBackend],
     )
     def measurement_order(self, request, pk=None):
         # `ObjectPermission` requires edit permission for a POST

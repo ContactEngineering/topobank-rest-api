@@ -157,3 +157,21 @@ def test_options_describe_the_order(api_client, dataset):
     assert response.status_code == status.HTTP_200_OK
     fields = response.data["actions"]["POST"]
     assert set(fields) == {"measurements"}
+
+
+@pytest.mark.django_db
+def test_reorder_ignores_list_filters(api_client, dataset):
+    """The filters of the dataset list do not apply to this route. The
+    `topography` filter joins measurements and would return the dataset once
+    per match."""
+    owner, surface, (t3, t1, t2) = dataset
+    api_client.force_login(owner)
+
+    response = api_client.post(
+        f"{_order_url(surface)}?topography={t1.pk},{t2.pk}",
+        {"measurements": [t1.pk, t2.pk, t3.pk]},
+        format="json",
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.data
+    assert _names(api_client, surface) == ["1", "2", "3"]
