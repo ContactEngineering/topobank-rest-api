@@ -14,7 +14,7 @@ from topobank.testing.mock_auth.authorization.models import (
 from topobank.testing.utils import assert_dict_equal
 
 from tests.utils import upload_file
-from topobank_rest_api.utils import get_api_url
+from topobank_rest_api.utils import get_api_url, storage_is_object_store
 
 
 @pytest.mark.django_db
@@ -67,7 +67,15 @@ def test_upload_file(api_client, user_alice, user_bob):
     manifest = Manifest.objects.get(id=manifest.id)
     assert manifest.file
     assert manifest.filename == name
-    assert manifest.file.name == file_storage_path(manifest, name)
+    if storage_is_object_store():
+        # Posted to storage under the key of the upload, where it is confirmed
+        assert manifest.file.name == file_storage_path(manifest, name)
+    else:
+        # Stored by the application (`upload_local`), under a key of its own in
+        # the manifest's directory
+        plain = file_storage_path(manifest, name)
+        assert manifest.file.name.startswith(plain.rsplit("/", 1)[0] + "/")
+        assert manifest.file.name.endswith(f"/{name}")
 
 
 @pytest.mark.django_db

@@ -23,6 +23,7 @@ from rest_framework.response import Response
 from topobank.analysis.models import Configuration, Workflow, WorkflowResult
 from topobank.analysis.registry import get_implementation, get_workflow_names
 from topobank.analysis.utils import filter_and_order_analyses
+from topobank.files.cache import is_cacheable, read_contents
 from topobank.files.models import Manifest
 from topobank.manager.models import Surface, Topography
 from topobank.manager.utils import demangle_content_type
@@ -438,10 +439,12 @@ def series_card_view(request, **kwargs):
     # Second traversal: Prepare metadata for plotting
     #
     # The plotting is done in Javascript on client side. The metadata is
-    # prepared here. The data of a series comes along if the database has a copy
-    # of its file (see `Manifest.cached_content`); otherwise the client fetches
-    # it from the url prepared here. The url is sent in either case, for clients
-    # that do not know about the data.
+    # prepared here. The data of a series comes along if its file is small
+    # enough for TopoBank's file cache (`topobank.files.cache`): all of them
+    # are read here at once, those in the cache from there and the others from
+    # storage in parallel, which a browser fetching one url after the other
+    # cannot. Otherwise the client fetches it from the url prepared here. The
+    # url is sent in either case, for clients that do not know about the data.
     #
     # Everything the loop below would otherwise look up once per result, or once
     # per data series, fetched up front: how many measurements each surface has,
@@ -460,7 +463,7 @@ def series_card_view(request, **kwargs):
     )
     series_manifests = {
         (m.folder_id, m.filename): m
-        for m in Manifest.with_content.filter(
+        for m in Manifest.objects.filter(
             folder_id__in={
                 a.folder_id for a in analyses_success_list if a.folder_id is not None
             },
@@ -472,13 +475,18 @@ def series_card_view(request, **kwargs):
         )
     }
 
+    series_contents = read_contents(
+        [m for m in series_manifests.values() if is_cacheable(m)]
+    )
+
     def _series_data(manifest):
-        """The data of a series, if the database has a copy of its file."""
-        if manifest.cached_content is None:
+        """The data of a series, if its file was read above."""
+        content = series_contents.get(manifest.pk)
+        if content is None:
             return None
         # Series files write non-finite values as null, but a JSON response
         # cannot carry NaN, should a file have one anyway
-        return json.loads(manifest.cached_content, parse_constant=lambda _: None)
+        return json.loads(content, parse_constant=lambda _: None)
 
     # The URL of a series file, as `ManifestSerializer` gives it. A serializer
     # builds its fields anew for every instance, which for a few hundred series
