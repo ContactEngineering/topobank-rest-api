@@ -848,3 +848,79 @@ def test_surface_list_own_or_shared_is_empty_for_anonymous(
 
     assert response.status_code == status.HTTP_200_OK
     assert response.data["count"] == 0
+
+
+# TopographyViewSet Tests - Detrend modes for maps only (scan line alignment)
+
+_MAP_ONLY_DETREND_MODES = getattr(Topography, "MAP_ONLY_DETREND_MODES", ())
+_needs_map_only_modes = pytest.mark.skipif(
+    not _MAP_ONLY_DETREND_MODES,
+    reason="the installed topobank has no detrend modes for maps only",
+)
+
+
+@_needs_map_only_modes
+@pytest.mark.django_db
+def test_topography_map_only_detrend_mode_round_trip(api_client, user_alice):
+    """Editable with edit permission; a new version of the data."""
+    from topobank.testing.factories import Topography2DFactory
+
+    mode = _MAP_ONLY_DETREND_MODES[0]
+    surface = SurfaceFactory(created_by=user_alice)
+    topo = Topography2DFactory(surface=surface, size_x=1, size_y=1)
+    topo.grant_permission(user_alice, "edit")
+    api_client.force_login(user_alice)
+    url = reverse("manager:topography-v2-detail", kwargs={"pk": topo.id})
+
+    response = api_client.patch(url, {"detrend_mode": mode}, format="json")
+
+    assert response.status_code == status.HTTP_200_OK, response.data
+    assert response.data["detrend_mode"] == mode
+    stored = Topography.objects.get(pk=topo.pk)
+    assert stored.detrend_mode == mode
+    assert stored.data_version == 2
+
+
+@_needs_map_only_modes
+@pytest.mark.django_db
+def test_topography_map_only_detrend_mode_needs_edit_permission(
+    api_client, user_alice, user_bob
+):
+    from topobank.testing.factories import Topography2DFactory
+
+    surface = SurfaceFactory(created_by=user_bob)
+    topo = Topography2DFactory(surface=surface, size_x=1, size_y=1)
+    topo.grant_permission(user_alice, "view")
+    api_client.force_login(user_alice)
+    url = reverse("manager:topography-v2-detail", kwargs={"pk": topo.id})
+
+    response = api_client.patch(
+        url, {"detrend_mode": _MAP_ONLY_DETREND_MODES[0]}, format="json"
+    )
+
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert Topography.objects.get(pk=topo.pk).detrend_mode == "center"
+
+
+@_needs_map_only_modes
+@pytest.mark.django_db
+def test_topography_map_only_detrend_mode_of_a_line_scan(
+    api_client, user_alice, one_line_scan
+):
+    """Refused for a line scan, whose other detrend modes are still accepted."""
+    one_line_scan.created_by = user_alice
+    one_line_scan.save()
+    one_line_scan.grant_permission(user_alice, "edit")
+    assert one_line_scan.resolution_x is not None
+    assert one_line_scan.resolution_y is None
+    api_client.force_login(user_alice)
+    url = reverse("manager:topography-v2-detail", kwargs={"pk": one_line_scan.id})
+
+    for mode in _MAP_ONLY_DETREND_MODES:
+        response = api_client.patch(url, {"detrend_mode": mode}, format="json")
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "detrend_mode" in response.data
+    assert Topography.objects.get(pk=one_line_scan.pk).detrend_mode == "height"
+
+    response = api_client.patch(url, {"detrend_mode": "center"}, format="json")
+    assert response.status_code == status.HTTP_200_OK, response.data
