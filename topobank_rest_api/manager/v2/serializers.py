@@ -61,6 +61,9 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
             # How the data was processed, as the data file says
             "detected_data_history",
             "data_processing_steps",
+            # Position in the dataset; changed through the dataset's
+            # `measurement-order` route
+            "position",
         ]
         fields = read_only_fields + [
             "surface",
@@ -367,6 +370,16 @@ class SurfaceV2Serializer(StrictFieldMixin, serializers.HyperlinkedModelSerializ
             "topographies": reverse("manager:topography-v2-list", request=request)
             + f"?surface={obj.id}",
         }
+
+
+class MeasurementOrderSerializer(serializers.Serializer):
+    """The order of the measurements of a dataset."""
+
+    measurements = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=True,
+        help_text="Ids of all measurements of the dataset, in the new order.",
+    )
 
 
 class ZipContainerV2Serializer(StrictFieldMixin, TaskStateModelSerializer):

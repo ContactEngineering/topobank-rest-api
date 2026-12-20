@@ -15,6 +15,7 @@ from drf_spectacular.utils import (
 from notifications.signals import notify
 from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -40,6 +41,7 @@ from topobank_rest_api.supplib.pagination import TopobankPaginator
 from .serializers import (
     DeletedSurfaceV2Serializer,
     DeletedTopographyV2Serializer,
+    MeasurementOrderSerializer,
     SurfaceV2Serializer,
     TopographyV2CreateSerializer,
     TopographyV2Serializer,
@@ -66,6 +68,10 @@ class SurfaceViewSet(UserUpdateMixin, viewsets.ModelViewSet):
             )
 
     def get_queryset(self):
+        if self.action == "measurement_order":
+            # Reordering reads nothing of the dataset but its permissions; the
+            # permission filter and check still run on this (`get_object`)
+            return Surface.objects.select_related("permissions")
         # PermissionFilterBackend handles permission filtering with two-step optimization
         # We just apply business logic filters and optimizations here
         qs = Surface.objects.select_related(
@@ -125,6 +131,42 @@ class SurfaceViewSet(UserUpdateMixin, viewsets.ModelViewSet):
     def perform_update(self, serializer):
         return super().perform_update(serializer)
 
+    @extend_schema(
+        description="Set the order of the measurements of this dataset, in "
+                    "which they are listed, exported and plotted. Requires "
+                    "edit permission on the dataset.",
+        request=MeasurementOrderSerializer,
+        responses={200: MeasurementOrderSerializer},
+    )
+    @action(
+        detail=True,
+        methods=["POST"],
+        url_path="measurement-order",
+        url_name="measurement-order",
+        # So that validation and the metadata of the route (OPTIONS) describe
+        # the order, not the dataset
+        serializer_class=MeasurementOrderSerializer,
+        # The URL identifies the dataset, so the filters of the dataset list do
+        # not apply. Some of them join measurements and could return the
+        # dataset twice, which `get_object` would refuse with a server error.
+        # Only the permission filter stays.
+        filter_backends=[PermissionFilterBackend],
+    )
+    def measurement_order(self, request, pk=None):
+        # `ObjectPermission` requires edit permission for a POST
+        surface = self.get_object()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        measurements = serializer.validated_data["measurements"]
+        try:
+            surface.set_measurement_order(measurements)
+        except ValueError as exc:
+            raise ValidationError({"measurements": [str(exc)]})
+        # The order this request stored, which the setter took exactly as given.
+        # Reading it back could return the order of another request that
+        # stored one meanwhile.
+        return Response({"measurements": measurements})
+
     @transaction.atomic
     def perform_create(self, serializer):
         instance = super().perform_create(serializer)
@@ -179,7 +221,7 @@ class TopographyViewSet(UserUpdateMixin, viewsets.ModelViewSet):
             'tags',
             'permissions__user_permissions',
             'permissions__user_permissions__user',
-        ).order_by('name')
+        )  # The default ordering lists each dataset's measurements in their order
 
     def get_serializer_class(self):
         if self.action == 'create':

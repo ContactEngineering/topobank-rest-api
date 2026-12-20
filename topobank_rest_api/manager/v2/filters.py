@@ -78,7 +78,7 @@ class TopographyViewFilterSet(FilterSet):
     owned_by = filters.CharFilter(field_name="owned_by__name", lookup_expr="icontains")
 
     order = filters.OrderingFilter(
-        fields=['created_at', 'updated_at']
+        fields=['created_at', 'updated_at', 'name']
     )
 
     class Meta:
