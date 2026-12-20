@@ -2,7 +2,7 @@ import logging
 
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
-from topobank.files.models import ManifestSet, Manifest
+from topobank.files.models import Manifest, ManifestSet
 
 from topobank_rest_api.supplib.mixins import StrictFieldMixin
 from topobank_rest_api.utils import (
@@ -27,6 +27,8 @@ class ManifestSerializer(StrictFieldMixin, serializers.HyperlinkedModelSerialize
             "filename",
             "file",
             "kind",
+            "size",
+            "note",
             "created",  # should become created_at in v2
             "updated",  # should become updated_at in v2
             "upload_confirmed",  # should become upload_confirmation_time in v2
@@ -52,6 +54,8 @@ class ManifestSerializer(StrictFieldMixin, serializers.HyperlinkedModelSerialize
 
     file = serializers.FileField(read_only=True)
     kind = serializers.ChoiceField(choices=Manifest.FILE_KIND_CHOICES, read_only=True)
+    size = serializers.IntegerField(source="size_bytes", read_only=True)
+    note = serializers.CharField(required=False, allow_blank=True, max_length=10000)
     created = serializers.DateTimeField(source="created_at", read_only=True)
     updated = serializers.DateTimeField(source="updated_at", read_only=True)
     upload_confirmed = serializers.DateTimeField(source="confirmed_at", read_only=True)
@@ -66,6 +70,14 @@ class ManifestSerializer(StrictFieldMixin, serializers.HyperlinkedModelSerialize
         # another serializer or part of a list.
         instance.confirm_upload()
         return super().to_representation(instance)
+
+    def validate_filename(self, value):
+        # A file in a folder of attachments is a name, not a path
+        if "/" in value or "\\" in value:
+            raise serializers.ValidationError("A file name cannot contain a slash.")
+        if value.strip() in ("", ".", ".."):
+            raise serializers.ValidationError("This is not a file name.")
+        return value
 
     @extend_schema_field(
         {

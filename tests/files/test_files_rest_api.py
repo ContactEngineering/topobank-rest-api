@@ -261,10 +261,60 @@ def test_create_file(api_client, user_alice, read_only, handle_usage_statistics)
     )
     assert response.status_code == (403 if read_only else 201)
     assert Manifest.objects.count() == (0 if read_only else 1)
+    if not read_only:
+        # What a user adds to a folder is an attachment
+        assert Manifest.objects.get().kind == "att"
+        assert response.data["kind"] == "att"
+
+
+@pytest.mark.django_db
+def test_attachment_can_be_renamed_and_annotated(api_client, user_alice):
+    folder = ManifestSetFactory(user=user_alice, read_only=False)
+    manifest = ManifestFactory(folder=folder)
+    url = reverse("files:manifest-api-detail", kwargs={"pk": manifest.id})
+    api_client.force_login(user_alice)
+
+    response = api_client.patch(
+        url, {"filename": "spec sheet.pdf", "note": "From the supplier"}
+    )
+    assert response.status_code == 200, response.content
+    manifest.refresh_from_db()
+    assert manifest.filename == "spec sheet.pdf"
+    assert manifest.note == "From the supplier"
+    assert response.data["note"] == "From the supplier"
+    assert response.data["size"] == manifest.size_bytes
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("filename", ["a/b.txt", "..", "   ", "a\\b.txt"])
+def test_attachment_name_cannot_be_a_path(api_client, user_alice, filename):
+    folder = ManifestSetFactory(user=user_alice, read_only=False)
+    manifest = ManifestFactory(folder=folder)
+    api_client.force_login(user_alice)
+    response = api_client.patch(
+        reverse("files:manifest-api-detail", kwargs={"pk": manifest.id}),
+        {"filename": filename},
+    )
+    assert response.status_code == 400
+    manifest.refresh_from_db()
+    assert manifest.filename != filename
+
+
+@pytest.mark.django_db
+def test_attachment_name_is_unique_in_its_folder(api_client, user_alice):
+    folder = ManifestSetFactory(user=user_alice, read_only=False)
+    manifest1 = ManifestFactory(folder=folder)
+    manifest2 = ManifestFactory(folder=folder)
+    api_client.force_login(user_alice)
+    response = api_client.patch(
+        reverse("files:manifest-api-detail", kwargs={"pk": manifest2.id}),
+        {"filename": manifest1.filename},
+    )
+    assert response.status_code == 400
 
 
 def test_list_folder(api_client, user_alice):
-    folder = ManifestSetFactory(user=user_alice)
+    folder = ManifestSetFactory(user=user_alice, read_only=False)
     manifest1 = ManifestFactory(folder=folder)
     manifest2 = ManifestFactory(folder=folder)
 
@@ -287,6 +337,8 @@ def test_list_folder(api_client, user_alice):
                 "filename": manifest1.filename,
                 "folder": f"http://testserver/files/folder/{folder.id}/",
                 "kind": "N/A",
+                "size": manifest1.size_bytes,
+                "note": "",
                 "created": manifest1.created_at.astimezone().isoformat(),
                 "updated": manifest1.updated_at.astimezone().isoformat(),
                 "uploaded_by": None,
@@ -299,6 +351,8 @@ def test_list_folder(api_client, user_alice):
                 "filename": manifest2.filename,
                 "folder": f"http://testserver/files/folder/{folder.id}/",
                 "kind": "N/A",
+                "size": manifest2.size_bytes,
+                "note": "",
                 "created": manifest2.created_at.astimezone().isoformat(),
                 "updated": manifest2.updated_at.astimezone().isoformat(),
                 "uploaded_by": None,
