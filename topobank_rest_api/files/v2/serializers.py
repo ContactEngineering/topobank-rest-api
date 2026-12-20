@@ -116,12 +116,22 @@ class ManifestV2CreateSerializer(
     # Accepts the id of the folder or the URL the API gives for it
     folder = ModelRelatedField(
         view_name="files:folder-api-detail",
-        queryset=ManifestSet.objects.all(),
+        queryset=ManifestSet.objects.none(),
         # A default, which the check that the name is free in the folder needs
         # to leave the folder optional
         default=None,
         allow_null=True,
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        request = self.context.get("request")
+        if request and hasattr(request, "user"):
+            # Adding a file to a folder changes the folder. Any other folder is
+            # not found, whether it exists or not.
+            self.fields["folder"].queryset = ManifestSet.objects.for_user(
+                request.user, EDIT
+            )
 
     def create(self, validated_data):
         # Get folder if specified
@@ -133,6 +143,10 @@ class ManifestV2CreateSerializer(
         if folder is not None:
             # Set permissions based on folder if it exists
             validated_data['permissions'] = folder.permissions
+            # Files that users add to a folder are attachments, unless the
+            # request says otherwise
+            if "kind" not in self.initial_data:
+                validated_data["kind"] = "att"
         else:
             # Create new permissios set
             # TODO: consider allowing permissions object to be passed in request
@@ -149,11 +163,6 @@ class ManifestV2CreateSerializer(
 
     def validate_folder(self, value):
         if value is not None:
-            # Adding a file to a folder changes the folder
-            if not value.has_permission(self.context['request'].user, EDIT):
-                raise serializers.ValidationError(
-                    "Folder does not exist or you lack permission to access it."
-                )
             # Check read-only status
             if value.read_only:
                 raise serializers.ValidationError(

@@ -360,6 +360,8 @@ def test_v2_create_file_in_folder(api_client, user_alice, read_only):
         manifest = Manifest.objects.get()
         assert manifest.folder == folder
         assert manifest.permissions == folder.permissions
+        # What a user adds to a folder is an attachment
+        assert manifest.kind == "att"
         assert response.data["folder"]["id"] == folder.id
 
         # The name is now taken in that folder
@@ -421,6 +423,40 @@ def test_v2_manifest_can_be_created_without_folder(api_client, user_alice):
     assert response.status_code == 201, response.content
     manifest = Manifest.objects.get()
     assert manifest.filename == "notes.txt"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "view_name", ["files:manifest-api-list", "files:manifest-v2-list"]
+)
+def test_create_file_does_not_tell_about_a_private_folder(
+    api_client, user_alice, user_bob, view_name
+):
+    """A folder of someone else answers like a folder that does not exist,
+    whether or not it has a file of the name."""
+    folder = ManifestSetFactory(user=user_bob, read_only=False)
+    manifest = ManifestFactory(folder=folder)
+    api_client.force_login(user_alice)
+
+    def post(filename, folder_id):
+        response = api_client.post(
+            reverse(view_name),
+            {
+                "filename": filename,
+                "folder": f"http://testserver/files/folder/{folder_id}/",
+            },
+        )
+        return response.status_code, response.content
+
+    missing = post("new.txt", folder.id + 1000)
+    assert missing[0] == 400
+    for filename in [manifest.filename, "new.txt"]:
+        status, content = post(filename, folder.id)
+        assert status == 400
+        assert content == missing[1].replace(
+            str(folder.id + 1000).encode(), str(folder.id).encode()
+        )
+    assert Manifest.objects.count() == 1
 
 
 def test_list_folder(api_client, user_alice):
@@ -605,10 +641,16 @@ def test_rename_waits_for_the_upload(
     # Nothing has arrived: under a new name the upload would never be found
     response = api_client.patch(url, {"filename": "renamed.txt"})
     assert response.status_code == 400, response.content
+    assert "filename" in response.data
     assert Manifest.objects.get(id=pending_manifest.id).filename == "arrives.txt"
 
     stored_at = pending_manifest.generate_storage_path()
     _arrive_in_storage(pending_manifest)
+
+    # A rename that is refused leaves the manifest as it was
+    response = api_client.patch(url, {"filename": "a/b.txt"})
+    assert response.status_code == 400, response.content
+    assert not Manifest.objects.get(id=pending_manifest.id).file
 
     # The file is there, and no one has asked about the manifest since: the
     # rename records it, under the name it was uploaded with

@@ -2,6 +2,7 @@ import logging
 
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
+from topobank.authorization.models import VIEW
 from topobank.files.models import Manifest, ManifestSet
 
 from topobank_rest_api.supplib.mixins import StrictFieldMixin
@@ -29,14 +30,25 @@ class FilenameValidationMixin:
             raise serializers.ValidationError("A file name cannot contain a slash.")
         if value.strip() in ("", ".", ".."):
             raise serializers.ValidationError("This is not a file name.")
+        return value
+
+    def update(self, instance, validated_data):
         # An upload is looked for in storage under the name of its manifest. A
         # file that has arrived is recorded before that name changes; one that
-        # has not would never be found under the new name.
-        if manifest is not None and not manifest.confirm_upload():
+        # has not would never be found under the new name. Done here, once the
+        # request is valid and authorized, because it writes.
+        if (
+            validated_data.get("filename", instance.filename) != instance.filename
+            and not instance.confirm_upload()
+        ):
             raise serializers.ValidationError(
-                "This file cannot be renamed before its upload has finished."
+                {
+                    "filename": [
+                        "This file cannot be renamed before its upload has finished."
+                    ]
+                }
             )
-        return value
+        return super().update(instance, validated_data)
 
 
 class ManifestSerializer(
@@ -75,7 +87,7 @@ class ManifestSerializer(
     # Hyperlinked resources
     #
     folder = serializers.HyperlinkedRelatedField(
-        view_name="files:folder-api-detail", queryset=ManifestSet.objects.all()
+        view_name="files:folder-api-detail", queryset=ManifestSet.objects.none()
     )
     uploaded_by = serializers.HyperlinkedRelatedField(
         source="created_by", view_name="users:user-v1-detail", read_only=True
@@ -91,6 +103,17 @@ class ManifestSerializer(
     updated = serializers.DateTimeField(source="updated_at", read_only=True)
     upload_confirmed = serializers.DateTimeField(source="confirmed_at", read_only=True)
     upload_instructions = serializers.SerializerMethodField()
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        request = self.context.get("request")
+        if request and hasattr(request, "user"):
+            # A folder the user cannot see is not found, whatever it holds: the
+            # check that the name is free in the folder runs before the view
+            # asks for write access to it
+            self.fields["folder"].queryset = ManifestSet.objects.for_user(
+                request.user, VIEW
+            )
 
     def to_representation(self, instance):
         # Records an upload that has arrived, before any field is read: a
