@@ -334,6 +334,58 @@ def test_attachment_name_is_unique_in_its_folder(api_client, user_alice, view_na
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_name_taken_while_a_rename_is_on_its_way(rf, user_alice, version):
+    """Another request takes the name after this one was validated: the
+    database refuses the rename, and the client is told why."""
+    from rest_framework.exceptions import ValidationError
+
+    from topobank_rest_api.files.serializers import ManifestSerializer
+    from topobank_rest_api.files.v2.serializers import ManifestV2Serializer
+
+    folder = ManifestSetFactory(user=user_alice, read_only=False)
+    other = ManifestFactory(folder=folder)
+    taken = other.filename
+    Manifest.objects.filter(pk=other.pk).update(filename="other.txt")
+    manifest = ManifestFactory(folder=folder)
+    old_filename = manifest.filename
+    request = rf.patch("/")
+    request.user = user_alice
+    serializer_class = ManifestSerializer if version == "v1" else ManifestV2Serializer
+    serializer = serializer_class(
+        manifest,
+        data={"filename": taken},
+        partial=True,
+        context={"request": request},
+    )
+    assert serializer.is_valid(), serializer.errors
+
+    # The other request takes the name
+    Manifest.objects.filter(pk=other.pk).update(filename=taken)
+
+    with pytest.raises(ValidationError) as exc_info:
+        serializer.save()
+    assert "filename" in exc_info.value.detail
+    manifest.refresh_from_db()
+    assert manifest.filename == old_filename
+
+
+@pytest.mark.django_db
+def test_v2_create_file_in_folder_by_id(api_client, user_alice):
+    folder = ManifestSetFactory(user=user_alice, read_only=False)
+    api_client.force_login(user_alice)
+    for folder_ref in [folder.id, {"id": folder.id}]:
+        Manifest.objects.all().delete()
+        response = api_client.post(
+            reverse("files:manifest-v2-list"),
+            {"filename": "notes.txt", "folder": folder_ref},
+            format="json",
+        )
+        assert response.status_code == 201, response.content
+        assert Manifest.objects.get().folder == folder
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize("read_only", [True, False])
 def test_v2_create_file_in_folder(api_client, user_alice, read_only):
     permissions = PermissionSet.objects.create()

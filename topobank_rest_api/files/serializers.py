@@ -1,5 +1,6 @@
 import logging
 
+from django.db import IntegrityError, transaction
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from topobank.authorization.models import VIEW
@@ -49,6 +50,30 @@ class FilenameValidationMixin:
                 }
             )
         return super().update(instance, validated_data)
+
+    def save(self, **kwargs):
+        # The name is checked to be free in the folder before it is saved; a
+        # request that takes it in between makes the database refuse this one
+        try:
+            with transaction.atomic():
+                return super().save(**kwargs)
+        except IntegrityError:
+            manifest = self.instance
+            folder = kwargs.get(
+                "folder",
+                self.validated_data.get("folder", getattr(manifest, "folder", None)),
+            )
+            filename = self.validated_data.get(
+                "filename", getattr(manifest, "filename", None)
+            )
+            taken = Manifest.objects.filter(folder=folder, filename=filename)
+            if manifest is not None and manifest.pk is not None:
+                taken = taken.exclude(pk=manifest.pk)
+            if folder is not None and taken.exists():
+                raise serializers.ValidationError(
+                    {"filename": ["The folder already has a file with this name."]}
+                )
+            raise
 
 
 class ManifestSerializer(
