@@ -251,7 +251,21 @@ def test_create_file(api_client, user_alice, read_only, handle_usage_statistics)
     )
     assert response.status_code == 400, response.status_code
 
-    # Try creating file - permission only if folder is not read only
+    # Try creating file - should always fail because alice has view permission
+    response = api_client.post(
+        reverse("files:manifest-api-list"),
+        {
+            "filename": filename,
+            "note": "Left by a viewer",
+            "folder": get_api_url(folder, response.wsgi_request),
+        },
+    )
+    assert response.status_code == 403
+    assert Manifest.objects.count() == 0
+
+    # If we give alice edit permission, it should only fail if the folder is
+    # read-only
+    permissions.grant_for_user(user_alice, "edit")
     response = api_client.post(
         reverse("files:manifest-api-list"),
         {
@@ -311,6 +325,62 @@ def test_attachment_name_is_unique_in_its_folder(api_client, user_alice):
         {"filename": manifest1.filename},
     )
     assert response.status_code == 400
+
+
+@pytest.mark.django_db
+def test_note_can_be_changed_under_a_name_that_is_a_path(api_client, user_alice):
+    """Names from before the check are refused only when the file is renamed."""
+    folder = ManifestSetFactory(user=user_alice, read_only=False)
+    manifest = ManifestFactory(folder=folder)
+    Manifest.objects.filter(pk=manifest.pk).update(filename="old/name.txt")
+    url = reverse("files:manifest-api-detail", kwargs={"pk": manifest.id})
+    api_client.force_login(user_alice)
+
+    response = api_client.patch(
+        url, {"filename": "old/name.txt", "note": "Kept its name"}
+    )
+    assert response.status_code == 200, response.content
+    manifest.refresh_from_db()
+    assert manifest.filename == "old/name.txt"
+    assert manifest.note == "Kept its name"
+
+    response = api_client.patch(url, {"filename": "other/name.txt"})
+    assert response.status_code == 400
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("filename", ["a/b.txt", "..", "   ", "a\\b.txt"])
+def test_v2_manifest_name_cannot_be_a_path(api_client, user_alice, filename):
+    folder = ManifestSetFactory(user=user_alice, read_only=False)
+    manifest = ManifestFactory(folder=folder)
+    api_client.force_login(user_alice)
+
+    # ...when a manifest is renamed
+    response = api_client.patch(
+        reverse("files:manifest-v2-detail", kwargs={"pk": manifest.id}),
+        {"filename": filename},
+    )
+    assert response.status_code == 400, response.content
+    manifest.refresh_from_db()
+    assert manifest.filename != filename
+
+    # ...and when one is created
+    response = api_client.post(
+        reverse("files:manifest-v2-list"), {"filename": filename}
+    )
+    assert response.status_code == 400, response.content
+    assert Manifest.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_v2_manifest_can_be_created_and_renamed(api_client, user_alice):
+    api_client.force_login(user_alice)
+    response = api_client.post(
+        reverse("files:manifest-v2-list"), {"filename": "notes.txt"}
+    )
+    assert response.status_code == 201, response.content
+    manifest = Manifest.objects.get()
+    assert manifest.filename == "notes.txt"
 
 
 def test_list_folder(api_client, user_alice):
@@ -476,3 +546,39 @@ def test_measurement_detail_confirms_its_arrived_data_file(
     # ...and the confirmed upload is processed
     response = api_client.get(url)
     assert response.data["task_state"] == "su", response.data
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "view_name", ["files:manifest-api-detail", "files:manifest-v2-detail"]
+)
+def test_rename_waits_for_the_upload(
+    api_client, user_alice, pending_manifest, view_name
+):
+    """The upload arrives under the name the manifest had when it was created,
+    so the manifest keeps that name until the file is recorded."""
+    # A file can be renamed only in a folder that can be written to
+    ManifestSet.objects.filter(pk=pending_manifest.folder.pk).update(read_only=False)
+    api_client.force_login(user_alice)
+    url = reverse(view_name, kwargs={"pk": pending_manifest.id})
+
+    # Nothing has arrived: under a new name the upload would never be found
+    response = api_client.patch(url, {"filename": "renamed.txt"})
+    assert response.status_code == 400, response.content
+    assert Manifest.objects.get(id=pending_manifest.id).filename == "arrives.txt"
+
+    stored_at = pending_manifest.generate_storage_path()
+    _arrive_in_storage(pending_manifest)
+
+    # The file is there, and no one has asked about the manifest since: the
+    # rename records it, under the name it was uploaded with
+    response = api_client.patch(url, {"filename": "renamed.txt"})
+    assert response.status_code == 200, response.content
+    assert response.data["filename"] == "renamed.txt"
+    assert response.data["file"] is not None
+    assert response.data["upload_instructions"] is None
+
+    manifest = Manifest.objects.get(id=pending_manifest.id)
+    assert manifest.filename == "renamed.txt"
+    assert manifest.file.name == stored_at
+    assert manifest.confirmed_at is not None

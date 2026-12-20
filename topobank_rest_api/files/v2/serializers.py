@@ -1,9 +1,10 @@
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from topobank.authorization import get_permission_model
-from topobank.authorization.models import FULL, VIEW
+from topobank.authorization.models import EDIT, FULL
 from topobank.files.models import Manifest
 
+from topobank_rest_api.files.serializers import FilenameValidationMixin
 from topobank_rest_api.supplib.mixins import StrictFieldMixin
 from topobank_rest_api.supplib.serializers import ModelRelatedField, UserField
 from topobank_rest_api.utils import (
@@ -11,7 +12,9 @@ from topobank_rest_api.utils import (
 )
 
 
-class ManifestV2Serializer(StrictFieldMixin, serializers.HyperlinkedModelSerializer):
+class ManifestV2Serializer(
+    FilenameValidationMixin, StrictFieldMixin, serializers.HyperlinkedModelSerializer
+):
     """Serializer for Manifest model."""
     class Meta:
         model = Manifest
@@ -78,7 +81,9 @@ class ManifestV2Serializer(StrictFieldMixin, serializers.HyperlinkedModelSeriali
         return None if obj.exists() else get_upload_instructions_api(obj)
 
 
-class ManifestV2CreateSerializer(StrictFieldMixin, serializers.HyperlinkedModelSerializer):
+class ManifestV2CreateSerializer(
+    FilenameValidationMixin, StrictFieldMixin, serializers.HyperlinkedModelSerializer
+):
     """Serializer for creating Manifest model instances."""
     class Meta:
         model = Manifest
@@ -116,8 +121,8 @@ class ManifestV2CreateSerializer(StrictFieldMixin, serializers.HyperlinkedModelS
 
     def validate_folder(self, value):
         if value is not None:
-            # Check permissions
-            if not value.has_permission(self.context['request'].user, VIEW):
+            # Adding a file to a folder changes the folder
+            if not value.has_permission(self.context['request'].user, EDIT):
                 raise serializers.ValidationError(
                     "Folder does not exist or you lack permission to access it."
                 )

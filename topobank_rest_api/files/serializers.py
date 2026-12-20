@@ -12,7 +12,36 @@ from topobank_rest_api.utils import (
 _log = logging.getLogger(__name__)
 
 
-class ManifestSerializer(StrictFieldMixin, serializers.HyperlinkedModelSerializer):
+class FilenameValidationMixin:
+    """Validates the `filename` of a manifest, when it is set or changed.
+
+    Shared by the serializers of both API versions, which write the same
+    manifests.
+    """
+
+    def validate_filename(self, value):
+        manifest = getattr(self, "instance", None)
+        if manifest is not None and value == manifest.filename:
+            # Not a rename: a name from before these checks stays as it is
+            return value
+        # A file in a folder of attachments is a name, not a path
+        if "/" in value or "\\" in value:
+            raise serializers.ValidationError("A file name cannot contain a slash.")
+        if value.strip() in ("", ".", ".."):
+            raise serializers.ValidationError("This is not a file name.")
+        # An upload is looked for in storage under the name of its manifest. A
+        # file that has arrived is recorded before that name changes; one that
+        # has not would never be found under the new name.
+        if manifest is not None and not manifest.confirm_upload():
+            raise serializers.ValidationError(
+                "This file cannot be renamed before its upload has finished."
+            )
+        return value
+
+
+class ManifestSerializer(
+    FilenameValidationMixin, StrictFieldMixin, serializers.HyperlinkedModelSerializer
+):
     """Serializer for Manifest model."""
     class Meta:
         model = Manifest
@@ -54,7 +83,9 @@ class ManifestSerializer(StrictFieldMixin, serializers.HyperlinkedModelSerialize
 
     file = serializers.FileField(read_only=True)
     kind = serializers.ChoiceField(choices=Manifest.FILE_KIND_CHOICES, read_only=True)
-    size = serializers.IntegerField(source="size_bytes", read_only=True)
+    size = serializers.IntegerField(
+        source="size_bytes", read_only=True, allow_null=True
+    )
     note = serializers.CharField(required=False, allow_blank=True, max_length=10000)
     created = serializers.DateTimeField(source="created_at", read_only=True)
     updated = serializers.DateTimeField(source="updated_at", read_only=True)
@@ -70,14 +101,6 @@ class ManifestSerializer(StrictFieldMixin, serializers.HyperlinkedModelSerialize
         # another serializer or part of a list.
         instance.confirm_upload()
         return super().to_representation(instance)
-
-    def validate_filename(self, value):
-        # A file in a folder of attachments is a name, not a path
-        if "/" in value or "\\" in value:
-            raise serializers.ValidationError("A file name cannot contain a slash.")
-        if value.strip() in ("", ".", ".."):
-            raise serializers.ValidationError("This is not a file name.")
-        return value
 
     @extend_schema_field(
         {

@@ -39,6 +39,11 @@ class FileManifestViewSet(
                     self.request,
                     message="This folder is read-only.",
                 )
+            if not folder.has_permission(self.request.user, EDIT):
+                self.permission_denied(
+                    self.request,
+                    message="The user does not have write access to this folder.",
+                )
             # Files that users add to a folder are attachments; everything
             # else in a folder is written by the system
             serializer.save(permissions=folder.permissions, folder=folder,
