@@ -2,7 +2,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from topobank.authorization import get_permission_model
 from topobank.authorization.models import EDIT, FULL
-from topobank.files.models import Manifest
+from topobank.files.models import Manifest, ManifestSet
 
 from topobank_rest_api.files.serializers import FilenameValidationMixin
 from topobank_rest_api.supplib.mixins import StrictFieldMixin
@@ -56,6 +56,24 @@ class ManifestV2Serializer(
     confirmed_at = serializers.DateTimeField(read_only=True)
     upload_instructions = serializers.SerializerMethodField()
 
+    def validate_filename(self, value):
+        value = super().validate_filename(value)
+        # The folder cannot be written here, so the serializer does not check
+        # that the name is free in it
+        manifest = self.instance
+        if (
+            manifest is not None
+            and manifest.folder_id is not None
+            and value != manifest.filename
+            and Manifest.objects.filter(folder=manifest.folder_id, filename=value)
+            .exclude(pk=manifest.pk)
+            .exists()
+        ):
+            raise serializers.ValidationError(
+                "The folder already has a file with this name."
+            )
+        return value
+
     def to_representation(self, instance):
         # Records an upload that has arrived, before any field is read: a
         # manifest created ahead of a direct-to-storage upload has no file until
@@ -94,6 +112,16 @@ class ManifestV2CreateSerializer(
             "folder",
             "kind"
         ]
+
+    # Accepts the id of the folder or the URL the API gives for it
+    folder = ModelRelatedField(
+        view_name="files:folder-api-detail",
+        queryset=ManifestSet.objects.all(),
+        # A default, which the check that the name is free in the folder needs
+        # to leave the folder optional
+        default=None,
+        allow_null=True,
+    )
 
     def create(self, validated_data):
         # Get folder if specified

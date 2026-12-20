@@ -315,16 +315,56 @@ def test_attachment_name_cannot_be_a_path(api_client, user_alice, filename):
 
 
 @pytest.mark.django_db
-def test_attachment_name_is_unique_in_its_folder(api_client, user_alice):
+@pytest.mark.parametrize(
+    "view_name", ["files:manifest-api-detail", "files:manifest-v2-detail"]
+)
+def test_attachment_name_is_unique_in_its_folder(api_client, user_alice, view_name):
     folder = ManifestSetFactory(user=user_alice, read_only=False)
     manifest1 = ManifestFactory(folder=folder)
     manifest2 = ManifestFactory(folder=folder)
+    old_filename = manifest2.filename
     api_client.force_login(user_alice)
     response = api_client.patch(
-        reverse("files:manifest-api-detail", kwargs={"pk": manifest2.id}),
+        reverse(view_name, kwargs={"pk": manifest2.id}),
         {"filename": manifest1.filename},
     )
-    assert response.status_code == 400
+    assert response.status_code == 400, response.content
+    manifest2.refresh_from_db()
+    assert manifest2.filename == old_filename
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("read_only", [True, False])
+def test_v2_create_file_in_folder(api_client, user_alice, read_only):
+    permissions = PermissionSet.objects.create()
+    permissions.grant_for_user(user_alice, "view")
+    folder = ManifestSet.objects.create(permissions=permissions, read_only=read_only)
+    api_client.force_login(user_alice)
+    data = {
+        "filename": "notes.txt",
+        "folder": f"http://testserver/files/folder/{folder.id}/",
+    }
+
+    # View access to the folder is not enough to add a file to it
+    response = api_client.post(reverse("files:manifest-v2-list"), data)
+    assert response.status_code == 400, response.content
+    assert "folder" in response.data
+    assert Manifest.objects.count() == 0
+
+    # With edit access, it only fails if the folder is read-only
+    permissions.grant_for_user(user_alice, "edit")
+    response = api_client.post(reverse("files:manifest-v2-list"), data)
+    assert response.status_code == (400 if read_only else 201), response.content
+    assert Manifest.objects.count() == (0 if read_only else 1)
+    if not read_only:
+        manifest = Manifest.objects.get()
+        assert manifest.folder == folder
+        assert manifest.permissions == folder.permissions
+        assert response.data["folder"]["id"] == folder.id
+
+        # The name is now taken in that folder
+        response = api_client.post(reverse("files:manifest-v2-list"), data)
+        assert response.status_code == 400, response.content
 
 
 @pytest.mark.django_db
@@ -373,7 +413,7 @@ def test_v2_manifest_name_cannot_be_a_path(api_client, user_alice, filename):
 
 
 @pytest.mark.django_db
-def test_v2_manifest_can_be_created_and_renamed(api_client, user_alice):
+def test_v2_manifest_can_be_created_without_folder(api_client, user_alice):
     api_client.force_login(user_alice)
     response = api_client.post(
         reverse("files:manifest-v2-list"), {"filename": "notes.txt"}
