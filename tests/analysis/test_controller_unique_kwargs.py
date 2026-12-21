@@ -21,6 +21,12 @@ def test_unique_kwargs_drops_keys_absent_from_a_later_analysis():
     assert has_nonunique is True
 
 
+def test_unique_kwargs_flags_a_key_only_a_later_analysis_has():
+    unique, has_nonunique = _controller_with([{"a": 1}, {"a": 1, "b": 2}])._get_unique_kwargs()
+    assert unique == {"a": 1}
+    assert has_nonunique is True
+
+
 def test_unique_kwargs_drops_differing_values():
     unique, has_nonunique = _controller_with(
         [{"a": 1, "b": 2}, {"a": 9, "b": 2}]

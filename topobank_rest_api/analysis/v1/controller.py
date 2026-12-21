@@ -400,6 +400,9 @@ class AnalysisController:
             if unique_kwargs is None:
                 unique_kwargs = dict(kwargs)  # copy: never alias analysis.kwargs
             else:
+                if kwargs.keys() - unique_kwargs.keys():
+                    # This analysis has a key the others before it lack
+                    has_nonunique_kwargs = True
                 for key in list(unique_kwargs):
                     if key not in kwargs or kwargs[key] != unique_kwargs[key]:
                         # Drop keys that are absent from or differ in this analysis
