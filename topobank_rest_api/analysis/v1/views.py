@@ -216,37 +216,6 @@ def pending(request):
 
 
 @extend_schema(
-    parameters=[
-        OpenApiParameter(
-            name="name",
-            type=str,
-            location=OpenApiParameter.QUERY,
-            description="Filter results by name (case-insensitive contains)",
-            required=False,
-        ),
-    ],
-    request=None,
-    responses=ResultSerializer(many=True),
-)
-@api_view(["GET"])
-@transaction.non_atomic_requests
-def named_result(request):
-    queryset = WorkflowResult.objects.for_user(request.user)
-    name = request.query_params.get("name", None)
-    if name is None:
-        queryset = queryset.filter(name__isnull=False)
-    else:
-        queryset = queryset.filter(name__icontains=name)
-    return Response(
-        ResultSerializer(
-            queryset.order_by("-task_start_time"),
-            many=True,
-            context={"request": request},
-        ).data
-    )
-
-
-@extend_schema(
     description="Get series card view data for plotting workflow results",
     request=None,
     responses=OpenApiTypes.OBJECT,
