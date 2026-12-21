@@ -78,10 +78,10 @@ def test_named_result_list_hides_results_of_others(
         WorkflowResult.objects.filter(pk=result.pk).update(name=f"named {result.pk}")
 
     api_client.force_login(user_bob)
-    response = api_client.get(reverse("analysis:named-result-list"))
+    response = api_client.get(f"{reverse('analysis:result-v2-list')}?named=true")
 
     assert response.status_code == status.HTTP_200_OK
-    ids = _ids(response.data)
+    ids = _ids(response.data["results"])
     assert bob_result.id in ids
     assert alice_result.id not in ids
 
