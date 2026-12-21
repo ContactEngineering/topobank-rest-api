@@ -18,6 +18,8 @@ from topobank.testing.factories import (
     TopographyAnalysisFactory,
 )
 
+from topobank_rest_api.analysis.v1.controller import AnalysisController
+
 
 @pytest.fixture
 def alices_topography(user_alice):
@@ -204,3 +206,32 @@ def test_v2_run_result_shared_for_viewing(
     assert callbacks == []
     analysis.refresh_from_db()
     assert analysis.task_state == WorkflowResult.NOTRUN
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("subject", ["topography", "surface"])
+def test_controller_does_not_submit_for_subject_the_user_may_not_view(
+    user_bob, alices_topography, test_workflow, subject
+):
+    subjects = (
+        [alices_topography]
+        if subject == "topography"
+        else [alices_topography.surface]
+    )
+    controller = AnalysisController(user_bob, subjects=subjects, workflow=test_workflow)
+    controller.trigger_missing_analyses()
+    assert len(controller) == 0
+    assert not WorkflowResult.objects.exists()
+
+
+@pytest.mark.django_db
+def test_controller_submits_for_subject_shared_for_viewing(
+    user_bob, alices_topography, test_workflow
+):
+    alices_topography.surface.grant_permission(user_bob, "view")
+    controller = AnalysisController(
+        user_bob, subjects=[alices_topography], workflow=test_workflow
+    )
+    controller.trigger_missing_analyses()
+    assert len(controller) == 1
+    assert WorkflowResult.objects.get().created_by == user_bob
