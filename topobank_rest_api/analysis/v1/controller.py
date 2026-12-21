@@ -2,6 +2,8 @@ import logging
 from collections import defaultdict
 from functools import reduce
 
+import pydantic
+from rest_framework.exceptions import ParseError
 from topobank.analysis.controller import AnalysisController as CoreAnalysisController
 from topobank.analysis.models import WorkflowResult
 from topobank.manager.utils import dict_from_base64
@@ -36,15 +38,17 @@ class AnalysisController(CoreAnalysisController):
     ):
         """
         Construct a controller object that filters for specific user, subjects,
-        functions, and function arguments. If a parameter is None, then it
-        does not filter for this property (but returns all analyses).
+        functions, and function arguments. Without subjects, there are no
+        analyses.
 
         Parameters
         ----------
         user : topobank.manager.models.User
             Currently logged-in user.
-        subjects : list of Tag, Topography or Surface, optional
-            Subjects for which to filter analyses. (Default: None)
+        subjects : list of Tag, Topography or Surface, or dict, optional
+            Subjects for which to filter analyses, as instances or as a
+            dictionary of ids (names, for tags) by type of subject. Subjects
+            that the user cannot view are dropped. (Default: None)
         workflow : Workflow, optional
             Workflow function object. (Default: None)
         workflow_name : str, optional
@@ -128,7 +132,25 @@ class AnalysisController(CoreAnalysisController):
         -------
         controller : AnalysisController
             The analysis controller object
+
+        Raises
+        ------
+        rest_framework.exceptions.ParseError
+            If the request names no subjects, too many of them, or cannot be
+            read. A request for every result of a workflow is not answered:
+            its cost is not bounded by anything the request says.
         """
+        try:
+            return AnalysisController._from_request(request, with_children, **kwargs)
+        except pydantic.ValidationError:
+            # Keyword arguments that do not fit the workflow; the views report
+            # these themselves
+            raise
+        except ValueError as exc:
+            raise ParseError(str(exc))
+
+    @staticmethod
+    def _from_request(request, with_children, **kwargs):
         _queryable_subjects = ["tag", "surface", "topography"]
 
         user = request.user
@@ -143,7 +165,12 @@ class AnalysisController(CoreAnalysisController):
             ["subjects"], data
         )
         if subjects_str is not None:
-            subjects = defaultdict(list, dict_from_base64(subjects_str))
+            decoded = dict_from_base64(subjects_str)
+            if not isinstance(decoded, dict) or not all(
+                isinstance(keys, list) for keys in decoded.values()
+            ):
+                raise ValueError("Malformed `subjects`.")
+            subjects = defaultdict(list, decoded)
 
         for subject_key in _queryable_subjects:
             s, data = AnalysisController.get_request_parameter(
@@ -157,8 +184,11 @@ class AnalysisController(CoreAnalysisController):
                 except ValueError:
                     raise ValueError(f"Malformed subject key '{subject_key}'")
 
-        if len(subjects) == 0:
-            subjects = None
+        if sum(len(keys) for keys in subjects.values()) == 0:
+            raise ValueError(
+                "Please name the subjects of the analyses, with `subjects`, "
+                "`surface`, `topography` or `tag`."
+            )
 
         workflow_kwargs, data = AnalysisController.get_request_parameter(
             ["kwargs", "function_kwargs"], data

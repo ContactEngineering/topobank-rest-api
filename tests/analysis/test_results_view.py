@@ -316,46 +316,28 @@ def test_show_analysis_filter_with_empty_subject_list(api_client):
     assert analysis1.subject == surf1
     assert analysis2.subject == surf2
 
-    # Testing sending  defined subject with empty list and defined kwargs uses
-    # kwargs as filter
-    subjects = dict(surface=[])
-
+    # Keyword arguments alone do not select results: without subjects, the
+    # request would list every result of the workflow, however many there are
     api_client.force_login(user)
 
+    for subjects in (f"&subjects={dict_to_base64(dict(surface=[]))}", ""):
+        response = api_client.get(
+            f"{reverse('analysis:result-list')}"
+            f"?workflow={func.name}"
+            f"{subjects}"
+            f"&kwargs={dict_to_base64(kwargs_1)}"
+        )
+        assert response.status_code == 400, response.content
+
+    # With subjects, the keyword arguments filter their results
     response = api_client.get(
         f"{reverse('analysis:result-list')}"
         f"?workflow={func.name}"
-        f"&subjects={dict_to_base64(subjects)}"
+        f"&subjects={subjects_to_base64([surf1, surf2])}"
         f"&kwargs={dict_to_base64(kwargs_1)}"
     )
-
-    assert response.status_code == 200
-
-    analyses = response.data["analyses"]
-    assert len(analyses) == 2
-
-    response = api_client.get(
-        f"{reverse('analysis:result-list')}"
-        f"?workflow={func.name}"
-        f"&subjects={dict_to_base64(subjects)}"
-        f"&kwargs={dict_to_base64(kwargs_1)}"
-    )
-
-    assert response.status_code == 200
-
-    analyses = response.data["analyses"]
-    assert len(analyses) == 2
-
-    response = api_client.get(
-        f"{reverse('analysis:result-list')}"
-        f"?workflow={func.name}"
-        f"&kwargs={dict_to_base64(kwargs_1)}"
-    )
-
-    assert response.status_code == 200
-
-    analyses = response.data["analyses"]
-    assert len(analyses) == 2
+    assert response.status_code == 200, response.content
+    assert len(response.data["analyses"]) == 2
 
     response = api_client.get(
         f"{reverse('analysis:result-list')}" f"?kwargs={dict_to_base64(kwargs_1)}"
@@ -378,8 +360,7 @@ def test_show_analysis_filter_without_subject_list(api_client):
 
     assert analysis1.subject == surf1
 
-    # Testing sending no subject but with defined kwargs uses
-    # should result in error
+    # Sending no subject results in an error, with or without keyword arguments
     api_client.force_login(user)
 
     response = api_client.get(
@@ -387,6 +368,7 @@ def test_show_analysis_filter_without_subject_list(api_client):
         f"?workflow={func.name}"
         f"&kwargs={dict_to_base64(kwargs_1)}"
     )
+    assert response.status_code == 400, response.content
 
-    assert response.status_code == 200, response.reason_phrase
-    assert len(response.data["analyses"]) == 1
+    response = api_client.get(f"{reverse('analysis:result-list')}?workflow={func.name}")
+    assert response.status_code == 400, response.content
