@@ -76,6 +76,24 @@ class FilenameValidationMixin:
             raise
 
 
+class _VisibleFolderField(serializers.HyperlinkedRelatedField):
+    """A folder, of those the requesting user can see.
+
+    A folder the user cannot see is not found, whatever it holds: the check that
+    the name is free in the folder runs before the view asks for write access to
+    it. The folders are only looked up when a request names one, not whenever a
+    manifest is serialized -- building the visible set can mean fetching the ids
+    of every folder the user can see, and a list of measurements serializes
+    several manifests each (see #53).
+    """
+
+    def get_queryset(self):
+        request = self.context.get("request")
+        if request is None or not hasattr(request, "user"):
+            return super().get_queryset()
+        return ManifestSet.objects.for_user(request.user, VIEW)
+
+
 class ManifestSerializer(
     FilenameValidationMixin, StrictFieldMixin, serializers.HyperlinkedModelSerializer
 ):
@@ -111,7 +129,7 @@ class ManifestSerializer(
     #
     # Hyperlinked resources
     #
-    folder = serializers.HyperlinkedRelatedField(
+    folder = _VisibleFolderField(
         view_name="files:folder-api-detail", queryset=ManifestSet.objects.none()
     )
     uploaded_by = serializers.HyperlinkedRelatedField(
@@ -128,17 +146,6 @@ class ManifestSerializer(
     updated = serializers.DateTimeField(source="updated_at", read_only=True)
     upload_confirmed = serializers.DateTimeField(source="confirmed_at", read_only=True)
     upload_instructions = serializers.SerializerMethodField()
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        request = self.context.get("request")
-        if request and hasattr(request, "user"):
-            # A folder the user cannot see is not found, whatever it holds: the
-            # check that the name is free in the folder runs before the view
-            # asks for write access to it
-            self.fields["folder"].queryset = ManifestSet.objects.for_user(
-                request.user, VIEW
-            )
 
     def to_representation(self, instance):
         # Records an upload that has arrived, before any field is read: a
