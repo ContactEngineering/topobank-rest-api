@@ -181,6 +181,29 @@ class CachedUrlRelatedField(serializers.RelatedField):
         "required": ["id", "url", "allow"],
     }
 )
+def permission_of_user(context, obj):
+    """
+    The permission of the requesting user on `obj` ("view", "edit", "full" or
+    None), computed once per permission set and request.
+
+    Objects share permission sets -- the measurements of a dataset, the versions
+    of a publication -- and lists serialize many of them. The cache is the
+    `permission_cache` of the serializer context that the v2 views fill and
+    `PermissionsField` reads, keyed the same way.
+
+    Parameters
+    ----------
+    context : dict
+        Context of the serializer; holds the request and the cache.
+    obj : Model
+        Object with a `permissions` relation.
+    """
+    cache = context.setdefault("permission_cache", {})
+    if obj.permissions_id not in cache:
+        cache[obj.permissions_id] = obj.get_permission(context["request"].user)
+    return cache[obj.permissions_id]
+
+
 class PermissionsField(CachedUrlRelatedField):
     """
     A specialized Django REST Framework field for serializing permission sets.

@@ -1,6 +1,6 @@
 import logging
-import requests
 
+import requests
 from rest_framework.reverse import reverse
 
 from topobank_rest_api.utils import storage_is_object_store
@@ -102,4 +102,4 @@ def upload_topography_file(
 def search_surfaces(api_client, expr):
     response = api_client.get(reverse("manager:surface-api-list") + f"?search={expr}")
     assert response.status_code == 200
-    return response.data
+    return response.data["results"]

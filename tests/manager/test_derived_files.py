@@ -8,11 +8,8 @@ from django.shortcuts import reverse
 from django.test.utils import CaptureQueriesContext
 from topobank.files.models import ManifestSet
 from topobank.manager.models import Topography
-from topobank.testing.factories import (
-    SurfaceFactory,
-    Topography2DFactory,
-    UserFactory,
-)
+from topobank.testing.factories import SurfaceFactory, Topography2DFactory, UserFactory
+from topobank.testing.utils import without_mock_permission_lookups
 
 from topobank_rest_api.manager.derived import (
     deepzoom,
@@ -214,6 +211,89 @@ def test_v2_surface_list_query_count(api_client):
     assert response.status_code == 200, response.content
     assert len(response.data["results"]) == 4
     assert len(_file_queries(more)) == len(_file_queries(baseline))
+
+
+@pytest.mark.django_db
+def test_v1_surface_list_query_count_measurements(api_client):
+    """Listing a dataset with its measurements embedded costs the same number of
+    queries, however many measurements it has (#53)."""
+    user = UserFactory()
+    surface = _surface_with_measurements(user, 1)
+    api_client.force_login(user)
+    url = reverse("manager:surface-api-list")
+
+    api_client.get(url)  # warm-up: session, user, caches
+    with CaptureQueriesContext(connection) as baseline:
+        response = api_client.get(url)
+    assert response.status_code == 200, response.content
+
+    for _ in range(6):
+        topography = Topography2DFactory(surface=surface, size_x=1, size_y=1)
+        _with_derived(topography)
+    with CaptureQueriesContext(connection) as more:
+        response = api_client.get(url)
+    assert response.status_code == 200, response.content
+    (data,) = response.data["results"]
+    assert len(data["topography_set"]) == 7
+    assert len(more.captured_queries) == len(baseline.captured_queries), "\n".join(
+        q["sql"] for q in more.captured_queries
+    )
+
+
+@pytest.mark.django_db
+def test_v1_surface_list_query_count_datasets(api_client):
+    """Listing datasets costs the same number of queries, however many datasets
+    there are, apart from the test permission backend's lookups (#53)."""
+    user = UserFactory()
+    _surface_with_measurements(user, 1)
+    api_client.force_login(user)
+    url = reverse("manager:surface-api-list")
+
+    api_client.get(url)  # warm-up: session, user, caches
+    with CaptureQueriesContext(connection) as baseline:
+        response = api_client.get(url)
+    assert response.status_code == 200, response.content
+
+    for _ in range(3):
+        _surface_with_measurements(user, 3)
+    with CaptureQueriesContext(connection) as more:
+        response = api_client.get(url)
+    assert response.status_code == 200, response.content
+    assert len(response.data["results"]) == 4
+    assert sum(len(s["topography_set"]) for s in response.data["results"]) == 10
+    baseline_queries = without_mock_permission_lookups(baseline)
+    more_queries = without_mock_permission_lookups(more)
+    assert len(more_queries) == len(baseline_queries), "\n".join(more_queries)
+
+
+@pytest.mark.django_db
+def test_v1_surface_list_is_paginated(api_client, monkeypatch):
+    """The list is bounded even when the request does not ask for a page (#53)."""
+    from topobank_rest_api.supplib.pagination import TopobankPaginator
+
+    user = UserFactory()
+    for _ in range(3):
+        SurfaceFactory(created_by=user)
+    api_client.force_login(user)
+    url = reverse("manager:surface-api-list")
+
+    response = api_client.get(url)
+    assert response.status_code == 200, response.content
+    assert response.data["count"] == 3
+    assert len(response.data["results"]) == 3
+
+    response = api_client.get(f"{url}?limit=2")
+    assert len(response.data["results"]) == 2
+    assert response.data["next"] is not None
+
+    # The page size is capped, and so is the default
+    monkeypatch.setattr(TopobankPaginator, "max_limit", 2)
+    monkeypatch.setattr(TopobankPaginator, "default_limit", 1)
+    response = api_client.get(f"{url}?limit=100000")
+    assert response.status_code == 200, response.content
+    assert len(response.data["results"]) == 2
+    response = api_client.get(url)
+    assert len(response.data["results"]) == 1
 
 
 @pytest.mark.parametrize("version", ["v1", "v2"])

@@ -3,7 +3,7 @@ import logging
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Case, F, Q, When
+from django.db.models import Case, F, Prefetch, Q, When
 from django.http import HttpResponseBadRequest, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -30,11 +30,30 @@ from topobank_rest_api.manager.derived import prefetch_derived_files
 from topobank_rest_api.manager.filters import filter_surfaces
 from topobank_rest_api.manager.v1.permissions import TagPermission
 from topobank_rest_api.supplib.mixins import UserUpdateMixin
+from topobank_rest_api.supplib.pagination import TopobankPaginator
 from topobank_rest_api.utils import get_api_url
 
 from ..v1.serializers import SurfaceSerializer, TagSerializer, TopographySerializer
 
 _log = logging.getLogger(__name__)
+
+
+def _topography_queryset(qs):
+    """Load everything `TopographySerializer` touches per measurement with `qs`, so
+    that serializing many measurements -- on their own or nested in their datasets --
+    does not degenerate into ~10 queries per measurement."""
+    return qs.select_related(
+        "surface",
+        "permissions",
+        "created_by",
+        "datafile",
+        "derived",
+        "attachments",
+    ).prefetch_related(
+        prefetch_derived_files(),
+        "tags",
+        "permissions__user_permissions__user",
+    )
 
 
 class TagViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
@@ -77,7 +96,9 @@ class TagViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
 class SurfaceViewSet(UserUpdateMixin, viewsets.ModelViewSet):
     serializer_class = SurfaceSerializer
     permission_classes = [IsAuthenticatedOrReadOnly, ObjectPermission]
-    pagination_class = LimitOffsetPagination
+    # Every dataset embeds all of its measurements, so an unbounded list is
+    # unbounded work (see ContactEngineering/topobank-rest-api#53)
+    pagination_class = TopobankPaginator
 
     def _notify(self, instance, verb):
         user = self.request.user
@@ -91,8 +112,30 @@ class SurfaceViewSet(UserUpdateMixin, viewsets.ModelViewSet):
             )
 
     def get_queryset(self):
-        qs = Surface.objects.for_user(self.request.user)
-        return filter_surfaces(self.request, qs)
+        # Return empty queryset for schema generation
+        if getattr(self, "swagger_fake_view", False):
+            return Surface.objects.none()
+
+        qs = filter_surfaces(self.request, Surface.objects.for_user(self.request.user))
+        # Only now: `filter_surfaces` ends in `order_results`, which builds a new
+        # queryset and would drop anything applied before it
+        qs = qs.select_related(
+            "permissions",
+            "created_by",
+            "attachments",
+        ).prefetch_related(
+            Prefetch(
+                "topography_set", queryset=_topography_queryset(Topography.objects.all())
+            ),
+            prefetch_derived_files("topography_set__derived"),
+            "properties",
+            "tags",
+            "permissions__user_permissions__user",
+        )
+        if hasattr(Surface, "publication"):
+            # Only present when the publication plugin is installed
+            qs = qs.select_related("publication")
+        return qs
 
     @transaction.atomic
     def perform_create(self, serializer):
@@ -124,7 +167,9 @@ class TopographyViewSet(
 ):
     serializer_class = TopographySerializer
     permission_classes = [IsAuthenticatedOrReadOnly, ObjectPermission]
-    pagination_class = LimitOffsetPagination
+    # A tag filter can match any number of datasets, and every measurement signs
+    # several storage URLs (see #53)
+    pagination_class = TopobankPaginator
 
     def _notify(self, instance, verb):
         user = self.request.user
@@ -143,21 +188,7 @@ class TopographyViewSet(
         if getattr(self, "swagger_fake_view", False):
             return Topography.objects.none()
 
-        # Everything the serializer touches per object, so that listing the
-        # measurements of a dataset does not degenerate into ~10 queries per
-        # measurement
-        qs = Topography.objects.for_user(self.request.user).select_related(
-            "surface",
-            "permissions",
-            "created_by",
-            "datafile",
-            "derived",
-            "attachments",
-        ).prefetch_related(
-            prefetch_derived_files(),
-            "tags",
-            "permissions__user_permissions__user",
-        )
+        qs = _topography_queryset(Topography.objects.for_user(self.request.user))
         surfaces = self.request.query_params.getlist("surface")
         tags = self.request.query_params.getlist("tag")
         tags_startswith = self.request.query_params.getlist("tag_startswith")

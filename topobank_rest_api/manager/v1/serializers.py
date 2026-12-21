@@ -9,6 +9,7 @@ from topobank.manager.models import Surface, Tag, Topography
 from topobank.manager.utils import to_natural_length_unit
 
 from topobank_rest_api.supplib.mixins import StrictFieldMixin
+from topobank_rest_api.supplib.serializers import permission_of_user
 from topobank_rest_api.utils import get_api_url
 
 from ...files.serializers import ManifestSerializer
@@ -26,6 +27,31 @@ _log = logging.getLogger(__name__)
 #     import topobank_publication.serializers  # noqa: F401
 # except ImportError:
 #     pass
+
+
+def _permissions(serializer, obj) -> dict:
+    """The `permissions` field of a dataset or measurement.
+
+    The current user's permission is computed once per permission set and
+    request: a dataset's measurements share its permission set, and a list of
+    datasets embeds all of their measurements (see #53).
+    """
+    request = serializer.context["request"]
+    current_user = request.user
+    return {
+        "current_user": {
+            "user": get_api_url(current_user, request),
+            "permission": permission_of_user(serializer.context, obj),
+        },
+        "other_users": [
+            {
+                "user": get_api_url(perm.user, request),
+                "permission": perm.allow,
+            }
+            for perm in obj.permissions.user_permissions.all()
+            if perm.user != current_user
+        ],
+    }
 
 
 class TagSerializer(StrictFieldMixin, serializers.HyperlinkedModelSerializer):
@@ -294,23 +320,7 @@ class TopographySerializer(StrictFieldMixin, TaskStateModelSerializer):
         }
     )
     def get_permissions(self, obj: Topography) -> dict:
-        request = self.context["request"]
-        current_user = request.user
-        user_permissions = obj.permissions.user_permissions.all()
-        return {
-            "current_user": {
-                "user": get_api_url(current_user, request),
-                "permission": obj.get_permission(current_user),
-            },
-            "other_users": [
-                {
-                    "user": get_api_url(perm.user, request),
-                    "permission": perm.allow,
-                }
-                for perm in user_permissions
-                if perm.user != current_user
-            ],
-        }
+        return _permissions(self, obj)
 
     def update(self, instance: Topography, validated_data: dict):
         if "surface" in validated_data:
@@ -436,23 +446,7 @@ class SurfaceSerializer(StrictFieldMixin, serializers.HyperlinkedModelSerializer
         }
     )
     def get_permissions(self, obj):
-        request = self.context["request"]
-        current_user = request.user
-        user_permissions = obj.permissions.user_permissions.all()
-        return {
-            "current_user": {
-                "user": get_api_url(current_user, request),
-                "permission": obj.get_permission(current_user),
-            },
-            "other_users": [
-                {
-                    "user": get_api_url(perm.user, request),
-                    "permission": perm.allow,
-                }
-                for perm in user_permissions
-                if perm.user != current_user
-            ],
-        }
+        return _permissions(self, obj)
 
     @extend_schema_field(serializers.URLField())
     def get_topographies(self, obj):
