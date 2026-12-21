@@ -127,7 +127,6 @@ class SurfaceViewSet(UserUpdateMixin, viewsets.ModelViewSet):
             Prefetch(
                 "topography_set", queryset=_topography_queryset(Topography.objects.all())
             ),
-            prefetch_derived_files("topography_set__derived"),
             "properties",
             "tags",
             "permissions__user_permissions__user",

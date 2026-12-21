@@ -170,17 +170,6 @@ class CachedUrlRelatedField(serializers.RelatedField):
         return self._url_template_cache[cache_key]
 
 
-@extend_schema_field(
-    {
-        "type": "object",
-        "properties": {
-            "id": {"type": "number", "readOnly": True},
-            "url": {"type": "string", "readOnly": True},
-            "allow": {"type": "string", "enum": ["view", "edit", "full"], "readOnly": True},
-        },
-        "required": ["id", "url", "allow"],
-    }
-)
 def permission_of_user(context, obj):
     """
     The permission of the requesting user on `obj` ("view", "edit", "full" or
@@ -204,6 +193,17 @@ def permission_of_user(context, obj):
     return cache[obj.permissions_id]
 
 
+@extend_schema_field(
+    {
+        "type": "object",
+        "properties": {
+            "id": {"type": "number", "readOnly": True},
+            "url": {"type": "string", "readOnly": True},
+            "allow": {"type": "string", "enum": ["view", "edit", "full"], "readOnly": True},
+        },
+        "required": ["id", "url", "allow"],
+    }
+)
 class PermissionsField(CachedUrlRelatedField):
     """
     A specialized Django REST Framework field for serializing permission sets.
