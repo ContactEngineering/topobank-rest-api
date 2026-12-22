@@ -8,6 +8,7 @@ from django.db.models import F, Q
 from django.http import Http404
 from rest_framework.exceptions import ParseError
 from topobank.analysis.models import Workflow, WorkflowResult
+from topobank.analysis.references import reference_dict
 from topobank.analysis.registry import (
     WorkflowNotImplementedException,
     get_implementation,
@@ -763,6 +764,8 @@ class AnalysisController:
                 request=request,
             ),
             "dois": self.dois,
+            # The papers behind the DOIs, to cite them in full
+            "references": [reference_dict(doi) for doi in self.dois],
             "workflow_name": self.workflow.name,
             "subjects": self.subjects_dict,  # can be used to re-trigger analyses
             "unique_kwargs": self.unique_kwargs,
