@@ -40,15 +40,15 @@ def test_card_cites_the_papers_of_its_analyses(
 
     references = {reference["doi"]: reference for reference in response.data["references"]}
     assert set(references) == set(response.data["dois"]) == {JACOBS_2017, "10.1000/xyz"}
-    assert references[JACOBS_2017] == {
-        "doi": JACOBS_2017,
-        "url": f"https://doi.org/{JACOBS_2017}",
-        "authors": ["T. D. B. Jacobs", "T. Junge", "L. Pastewka"],
-        "journal": "Surf. Topogr.: Metrol. Prop.",
-        "volume": "5",
-        "page": "013001",
-        "year": 2017,
-    }
-    # A paper that is not known is cited by its link only
+    assert references[JACOBS_2017]["url"] == f"https://doi.org/{JACOBS_2017}"
+    # The citation comes in segments, the journal in italics and the volume in bold
+    assert references[JACOBS_2017]["citation"] == [
+        {"text": "T. D. B. Jacobs, T. Junge, L. Pastewka, ", "style": None},
+        {"text": "Surf. Topogr.: Metrol. Prop.", "style": "italic"},
+        {"text": " ", "style": None},
+        {"text": "5", "style": "bold"},
+        {"text": ", 013001 (2017)", "style": None},
+    ]
+    # A work that is not known is cited by its link only
     assert references["10.1000/xyz"]["url"] == "https://doi.org/10.1000/xyz"
-    assert references["10.1000/xyz"]["authors"] is None
+    assert references["10.1000/xyz"]["citation"] is None
