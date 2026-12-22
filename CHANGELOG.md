@@ -21,7 +21,7 @@ Style, in short (keep to it so entries stay uniform):
 
 <!-- towncrier release notes start -->
 
-v1.5.0 (2026-12-22)
+v1.2.0 (2026-12-22)
 -------------------
 
 - ENH: The API reports the data history detected in a measurement's file and the
@@ -40,6 +40,21 @@ v1.5.0 (2026-12-22)
   are listed in that order
 - ENH: The series card names the curve of a dataset after how it summarizes the
   measurements, e.g. "Median of »…«", instead of always "Average of »…«"
+- ENH: The v2 analysis-result list can be filtered by a set of ids, so a client
+  polls the task states of a whole batch of analyses in a single request
+- ENH: The v2 analysis-result list reports memory use, duration and submission,
+  start and end times, saving a detail request per finished result
+- ENH: The v2 analysis-result list computes permissions once per distinct
+  permission set per request instead of once per result
+- ENH: Listing the measurements of a dataset through the v1 API costs a
+  handful of database queries instead of about ten per measurement
+- ENH: The v2 dataset list embeds a short summary of each measurement (name,
+  task state, thumbnail), so a dataset list renders from a single response
+- ENH: The v2 dataset list supports the filters of v1: full-text search,
+  sharing status, author (combined with AND), latest version only, name order
+- ENH: The v2 dataset list computes permissions once per distinct permission
+  set per request, as the measurement list already did
+- ENH: The v2 dataset API reports whether a dataset is own, shared or published
 - BUG: API v2 no longer lets a measurement move to another dataset, and adding
   one needs edit permission on the dataset and data file
 - BUG: Users see their collaborators and find others by exact full name or ORCID
@@ -50,6 +65,8 @@ v1.5.0 (2026-12-22)
   folder or measurement is requested, so clients no longer upload it again
 - BUG: The result list says the analyses differ in their parameters also when
   only a later analysis sets a parameter the earlier ones leave out
+- BUG: A dataset created through v2 without a name is named "Digital surface
+  twin" with its id, as in v1
 - API: The v1 lists of datasets (`/manager/api/surface/`) and of measurements
   (`/manager/api/topography/`) are always paginated: a request without `limit`
   returns the first 25 entries in `{count, next, previous, results}` instead of
@@ -64,6 +81,8 @@ v1.5.0 (2026-12-22)
   200 analyses; the rest are started by the requests that follow. Without
   signing in, analyses are started with the default parameters of the workflow
   only
+- API: Listing measurements through v2 no longer starts an inspection task for
+  each uninspected row; inspection now starts only when one is fetched alone
 - PERF: The v1 list of datasets loads its embedded measurements, their files,
   tags and permissions in a fixed number of queries instead of several per
   measurement, and serializing a file no longer fetches every folder the user
@@ -72,7 +91,7 @@ v1.5.0 (2026-12-22)
   instead of several per measurement and data series
 - MAINT: Works with TopoBank 1.75, which no longer has the setting that said
   whether files are stored in S3; the API asks the storage instead
-- MAINT: Requires topobank newer than 1.74 and Python 3.11 or newer
+- MAINT: Requires Python 3.11 or newer
 - MAINT: Thumbnails, squeezed data files and deep zoom images are looked up in
   the derived folder; responses are unchanged, and v1 marks them read-only
 - MAINT: Works with TopoBank 1.75, which moved the processing code into a
@@ -89,37 +108,6 @@ v1.5.0 (2026-12-22)
   which topobank no longer runs by default
 - CI: The tests run against SeaweedFS in place of MinIO, whose image is no
   longer published, and on Python 3.11
-
-v1.4.0 (04Aug26)
-----------------
-
-- ENH: The v2 analysis-result list can be filtered by a set of ids, so a client
-  polls the task states of a whole batch of analyses in a single request
-- ENH: The v2 analysis-result list reports memory use, duration and submission,
-  start and end times, saving a detail request per finished result
-- ENH: The v2 analysis-result list computes permissions once per distinct
-  permission set per request instead of once per result
-
-v1.3.0 (04Aug26)
-----------------
-
-- ENH: Listing the measurements of a dataset through the v1 API costs a
-  handful of database queries instead of about ten per measurement
-
-v1.2.0 (04Aug26)
-----------------
-
-- ENH: The v2 dataset list embeds a short summary of each measurement (name,
-  task state, thumbnail), so a dataset list renders from a single response
-- ENH: The v2 dataset list supports the filters of v1: full-text search,
-  sharing status, author (combined with AND), latest version only, name order
-- ENH: The v2 dataset list computes permissions once per distinct permission
-  set per request, as the measurement list already did
-- ENH: The v2 dataset API reports whether a dataset is own, shared or published
-- API: Listing measurements through v2 no longer starts an inspection task for
-  each uninspected row; inspection now starts only when one is fetched alone
-- BUG: A dataset created through v2 without a name is named "Digital surface
-  twin" with its id, as in v1
 
 v1.1.0 (03Aug26)
 ----------------
