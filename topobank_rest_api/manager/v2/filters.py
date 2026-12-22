@@ -1,9 +1,9 @@
 from django.db.models import Count, Subquery
 from django_filters.rest_framework import FilterSet, filters
-
 from topobank.manager.models import Surface, Topography
 
 from ..filters import (
+    filter_by_author,
     filter_by_search_term,
     filter_by_sharing_status,
     filter_to_latest_version,
@@ -195,11 +195,8 @@ class SurfaceViewFilterSet(FilterSet):
         return filter_by_sharing_status(self.request, queryset)
 
     def filter_author(self, queryset, name, value):
-        # Multiple `author` parameters must all match (AND), like in v1
-        for author in self.request.query_params.getlist("author"):
-            if author:
-                queryset = queryset.filter(created_by__name__icontains=author)
-        return queryset
+        # The shared filter reads the `author` query parameters itself
+        return filter_by_author(self.request, queryset)
 
     def filter_latest_versions(self, queryset, name, value):
         if value:
