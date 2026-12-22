@@ -221,7 +221,7 @@ def test_surface_retrieve_routes(
         response = api_client.get(
             f"{reverse('manager:topography-api-list')}?surface={surface1.id}"
         )
-        data = response.data
+        data = response.data["results"]
         assert_dicts_equal(data, surface1_topographies_dict)
     else:
         # Anonymous user does not have access by default
@@ -239,7 +239,7 @@ def test_surface_retrieve_routes(
         response = api_client.get(
             f"{reverse('manager:topography-api-list')}?surface={surface2.id}"
         )
-        data = response.data
+        data = response.data["results"]
         assert_dicts_equal(data, surface2_topographies_dict)
     else:
         # Anonymous user does not have access by default
@@ -435,9 +435,9 @@ def test_topography_retrieve_routes(
         f'{reverse("manager:topography-api-list")}?tag_startswith=my/super'
     )
     if is_authenticated:
-        assert len(response.data) == 2
+        assert len(response.data["results"]) == 2
     else:
-        assert len(response.data) == 0
+        assert len(response.data["results"]) == 0
 
 
 @pytest.mark.django_db
@@ -779,8 +779,8 @@ def test_tag_retrieve_routes(api_client, two_users, handle_usage_statistics):
     # Try to grab all surfaces without tags
     response = api_client.get(f"{reverse('manager:surface-api-list')}?tag=")
     assert response.status_code == 200
-    assert len(response.data) == 1
-    assert response.data[0]["id"] == surface1.id
+    assert len(response.data["results"]) == 1
+    assert response.data["results"][0]["id"] == surface1.id
 
     # List top-level tags
     response = api_client.get(reverse("manager:tag-api-list"))
@@ -862,7 +862,7 @@ def test_tag_retrieve_routes(api_client, two_users, handle_usage_statistics):
         expected_surface2_dict["publication"] = None
 
     assert_dicts_equal(
-        response.data,
+        response.data["results"],
         [expected_surface3_dict, expected_surface2_dict],
     )
 
@@ -899,7 +899,7 @@ def test_tag_retrieve_routes(api_client, two_users, handle_usage_statistics):
     response = api_client.get(
         f"{reverse('manager:surface-api-list')}?tag=My/fant&astic"
     )
-    assert len(response.data) == 0
+    assert len(response.data["results"]) == 0
 
     response = api_client.get(
         f"{reverse('manager:tag-api-detail', kwargs=dict(name='My/fant&astic/tag'))}?surfaces=yes"
@@ -914,7 +914,7 @@ def test_tag_retrieve_routes(api_client, two_users, handle_usage_statistics):
     response = api_client.get(
         f"{reverse('manager:surface-api-list')}?tag=My/fant%26astic/tag"
     )
-    assert len(response.data) == 2
+    assert len(response.data["results"]) == 2
 
     # Check top-level tags
     response = api_client.get(reverse("manager:tag-api-list"))
@@ -1148,7 +1148,7 @@ def test_filter_by_author_and_name(api_client, user_alice, user_bob):
     # No filters: all three surfaces are visible
     response = api_client.get(list_url)
     assert response.status_code == 200
-    assert {s["id"] for s in response.data} == {
+    assert {s["id"] for s in response.data["results"]} == {
         surface1.id,
         surface2.id,
         surface3.id,
@@ -1157,12 +1157,12 @@ def test_filter_by_author_and_name(api_client, user_alice, user_bob):
     # Filter by author (case-insensitive substring of the creator's name)
     response = api_client.get(f"{list_url}?author={user_bob.name.lower()}")
     assert response.status_code == 200
-    assert {s["id"] for s in response.data} == {surface3.id}
+    assert {s["id"] for s in response.data["results"]} == {surface3.id}
 
     # Filter by name (case-insensitive substring)
     response = api_client.get(f"{list_url}?name=steel")
     assert response.status_code == 200
-    assert {s["id"] for s in response.data} == {
+    assert {s["id"] for s in response.data["results"]} == {
         surface1.id,
         surface3.id,
     }
@@ -1172,12 +1172,12 @@ def test_filter_by_author_and_name(api_client, user_alice, user_bob):
         f"{list_url}?name=steel&author={user_alice.name.lower()}"
     )
     assert response.status_code == 200
-    assert {s["id"] for s in response.data} == {surface1.id}
+    assert {s["id"] for s in response.data["results"]} == {surface1.id}
 
     # Non-matching filter yields no results
     response = api_client.get(f"{list_url}?author=nonexistent-user")
     assert response.status_code == 200
-    assert response.data == []
+    assert response.data["results"] == []
 
 
 @pytest.mark.django_db

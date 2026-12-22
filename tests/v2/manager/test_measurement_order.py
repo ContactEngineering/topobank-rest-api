@@ -53,7 +53,7 @@ def test_reorder_measurements(api_client, dataset):
     response = api_client.get(
         reverse("manager:topography-api-list"), {"surface": surface.pk}
     )
-    assert [t["name"] for t in response.data] == ["1", "2", "3"]
+    assert [t["name"] for t in response.data["results"]] == ["1", "2", "3"]
 
 
 @pytest.mark.django_db
