@@ -1,5 +1,5 @@
 from django.contrib.postgres.search import SearchQuery
-from django.db.models import F, OuterRef, Q, Subquery
+from django.db.models import F, Func, OuterRef, Q, Subquery, TextField
 from rest_framework.exceptions import ParseError, PermissionDenied
 from topobank.manager.models import Surface
 
@@ -74,16 +74,43 @@ def filter_by_sharing_status(request, qs):
     return qs
 
 
-# v1 filter
-def filter_by_author(request, qs):
-    """Filter queryset by the name of the creating user.
+class AuthorNames(Func):
+    """The full names in the author list of a publication, one per line.
 
-    Each `author` query parameter is matched case-insensitively as a substring
-    of the creator's name; multiple parameters must all match (AND).
+    Only the names: the list also has affiliations and ORCID iDs, which a search
+    for an author must not match.
     """
-    for author in request.query_params.getlist("author"):
-        if author:
-            qs = qs.filter(created_by__name__icontains=author)
+
+    template = (
+        "(SELECT string_agg("
+        "concat_ws(' ', author->>'first_name', author->>'last_name'), chr(10)) "
+        "FROM jsonb_path_query(%(expressions)s, '$[*]') AS author)"
+    )
+    output_field = TextField()
+
+
+# v1 and v2 filter
+def filter_by_author(request, qs):
+    """Filter queryset by the name of an author.
+
+    The authors of a dataset are the user who created it and, once it is
+    published, the people in the author list of the publication, who need not
+    have an account. Each `author` query parameter is matched case-insensitively
+    as a substring of a full name; multiple parameters must all match (AND), but
+    can match different authors.
+    """
+    authors = [author for author in request.query_params.getlist("author") if author]
+    if not authors:
+        return qs
+    # The author list only exists when the publication plugin is installed
+    has_publications = hasattr(Surface, "publication")
+    if has_publications:
+        qs = qs.alias(_author_names=AuthorNames("publication__authors_json"))
+    for author in authors:
+        match = Q(created_by__name__icontains=author)
+        if has_publications:
+            match |= Q(_author_names__icontains=author)
+        qs = qs.filter(match)
     return qs
 
 
