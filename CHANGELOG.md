@@ -21,6 +21,14 @@ Style, in short (keep to it so entries stay uniform):
 
 <!-- towncrier release notes start -->
 
+v1.3.0 (23Dec26)
+----------------
+
+- API: The statistics of a user count only own data, without published versions,
+  and also report how many measurements are shared with the user
+- CI: A release tag creates its page on GitHub from the changelog
+- CI: New commits are checked for passwords, keys and tokens
+
 v1.2.1 (23Dec26)
 ----------------
 
