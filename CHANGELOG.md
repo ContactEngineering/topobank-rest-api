@@ -21,6 +21,12 @@ Style, in short (keep to it so entries stay uniform):
 
 <!-- towncrier release notes start -->
 
+v1.2.1 (23Dec26)
+----------------
+
+- BUG: Filtering datasets by author also finds the authors of published
+  datasets, not only the user who created them
+
 v1.2.0 (2026-12-22)
 -------------------
 
