@@ -3,7 +3,7 @@ from collections import defaultdict
 
 import pydantic
 from django.db import transaction
-from django.db.models import Case, Count, F, Max, Sum, Value, When
+from django.db.models import Case, Count, Exists, F, Max, OuterRef, Q, Sum, Value, When
 from django.http import Http404, HttpResponseBadRequest
 from drf_spectacular.utils import (
     OpenApiParameter,
@@ -30,6 +30,7 @@ from topobank_rest_api.analysis.display_units import (
     series_extents,
 )
 from topobank_rest_api.analysis.permissions import WorkflowPermissions
+from topobank_rest_api.manager.filters import own_surfaces
 from topobank_rest_api.utils import get_api_url
 
 from ...files.serializers import ManifestSerializer
@@ -592,6 +593,25 @@ def series_card_view(request, **kwargs):
     return Response(context)
 
 
+def _analyses_on_own_data(user):
+    """The analyses of the datasets of a user and of their measurements.
+
+    It does not matter who ran them. An analysis of several datasets counts if all
+    of them belong to the user. Analyses of tags do not count: a tag is not owned
+    by anybody and can be on datasets of several users.
+    """
+    own = own_surfaces(user)
+    members = WorkflowResult.surfaces.through.objects
+    return WorkflowResult.objects.filter(
+        Q(subject_topography__in=Topography.objects.filter(surface__in=own))
+        | Q(subject_surface__in=own)
+        | Q(pk__in=members.filter(surface__in=own).values("workflowresult"))
+        & ~Exists(
+            members.filter(workflowresult=OuterRef("pk")).exclude(surface__in=own)
+        )
+    )
+
+
 @extend_schema(
     description="Get statistics about workflow results",
     request=None,
@@ -606,9 +626,7 @@ def statistics(request):
     if not request.user.is_anonymous:
         stats = {
             **stats,
-            "nb_analyses_of_user": WorkflowResult.objects.for_user(
-                request.user
-            ).count(),
+            "nb_analyses_of_user": _analyses_on_own_data(request.user).count(),
         }
     return Response(stats)
 

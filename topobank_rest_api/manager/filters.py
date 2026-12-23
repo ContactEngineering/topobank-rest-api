@@ -41,6 +41,32 @@ def filter_by_search_term(request, qs):
     )
 
 
+def exclude_published(qs):
+    """Leave out published datasets.
+
+    Every published version is a copy of a dataset, listed on its own.
+    """
+    if hasattr(Surface, "publication"):
+        # Only present when the publication plugin is installed
+        qs = qs.exclude(publication__isnull=False)
+    return qs
+
+
+def own_surfaces(user, qs=None):
+    """The datasets of a user: those they created, without published versions."""
+    if qs is None:
+        qs = Surface.objects.for_user(user)
+    return exclude_published(qs.filter(created_by=user))
+
+
+def surfaces_shared_with(user, qs=None):
+    """The datasets others gave a user access to, without published versions,
+    which everybody can see."""
+    if qs is None:
+        qs = Surface.objects.for_user(user)
+    return exclude_published(qs.exclude(created_by=user))
+
+
 # v1 filter
 def filter_by_sharing_status(request, qs):
     sharing_status = request.GET.get("sharing_status", default="all")
@@ -51,17 +77,9 @@ def filter_by_sharing_status(request, qs):
         # with them; they only see published datasets (ce-ui#308)
         return qs.none()
     if sharing_status == "own":
-        qs = qs.filter(created_by=request.user)
-        if hasattr(Surface, "publication"):
-            qs = qs.exclude(
-                publication__isnull=False
-            )  # exclude published and own surfaces
+        qs = own_surfaces(request.user, qs)
     elif sharing_status == "others":
-        qs = qs.exclude(created_by=request.user)
-        if hasattr(Surface, "publication"):
-            qs = qs.exclude(
-                publication__isnull=False
-            )  # exclude published and own surfaces
+        qs = surfaces_shared_with(request.user, qs)
     elif sharing_status == "published":
         if hasattr(Surface, "publication"):
             qs = qs.filter(publication__isnull=False)

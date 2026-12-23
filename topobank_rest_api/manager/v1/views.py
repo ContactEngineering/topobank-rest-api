@@ -27,7 +27,11 @@ from topobank.taskapp.utils import run_task
 
 from topobank_rest_api.authorization.permissions import ObjectPermission
 from topobank_rest_api.manager.derived import prefetch_derived_files
-from topobank_rest_api.manager.filters import filter_surfaces
+from topobank_rest_api.manager.filters import (
+    filter_surfaces,
+    own_surfaces,
+    surfaces_shared_with,
+)
 from topobank_rest_api.manager.v1.permissions import TagPermission
 from topobank_rest_api.supplib.mixins import UserUpdateMixin
 from topobank_rest_api.supplib.pagination import TopobankPaginator
@@ -523,16 +527,18 @@ def statistics(request):
         "nb_surfaces": Surface.objects.count(),
         "nb_topographies": Topography.objects.count(),
     }
-    # User-specific statistics
+    # User-specific statistics: the same datasets that the dataset list shows as
+    # own and as shared. A measurement counts for its dataset, whoever added it.
+    own = own_surfaces(request.user)
+    shared = surfaces_shared_with(request.user)
     stats = {
         **stats,
-        "nb_surfaces_of_user": Surface.objects.for_user(request.user).count(),
-        "nb_topographies_of_user": Topography.objects.for_user(
-            request.user
+        "nb_surfaces_of_user": own.count(),
+        "nb_topographies_of_user": Topography.objects.filter(surface__in=own).count(),
+        "nb_surfaces_shared_with_user": shared.count(),
+        "nb_topographies_shared_with_user": Topography.objects.filter(
+            surface__in=shared
         ).count(),
-        "nb_surfaces_shared_with_user": Surface.objects.for_user(request.user)
-        .exclude(created_by=request.user)
-        .count(),
     }
     return Response(stats)
 
