@@ -7,6 +7,7 @@ import pytest
 from rest_framework.reverse import reverse
 from topobank.files.models import Manifest, ManifestSet
 from topobank.files.upload import MEASUREMENT_CONTENT_TYPE
+from topobank.settings import defaults
 from topobank.testing.mock_auth.authorization.models import (
     PermissionSet,
     UserPermission,
@@ -62,6 +63,7 @@ def test_a_post_to_an_object_store_carries_the_size_ceiling(
     assert ["content-length-range", 1, 1234] in policy["Conditions"]
     # ...and the type it is stored with, which the client does not choose
     assert {"Content-Type": MEASUREMENT_CONTENT_TYPE} in policy["Conditions"]
+    assert policy["Fields"] == {"Content-Type": MEASUREMENT_CONTENT_TYPE}
 
 
 @pytest.mark.django_db
@@ -77,8 +79,27 @@ def test_an_attachment_has_the_ceiling_of_attachments(
 
     policy = core_storage.bucket.meta.client.generate_presigned_post.call_args.kwargs
     assert ["content-length-range", 1, 99] in policy["Conditions"]
-    # Not a type a browser would render
-    assert {"Content-Type": "text/html"} not in policy["Conditions"]
+    # Stored with the opaque type, in the policy and in the form: not one a
+    # browser would render, whatever the name of the file says
+    opaque = defaults.TOPOBANK_OPAQUE_CONTENT_TYPE
+    assert opaque != "text/html"
+    assert {"Content-Type": opaque} in policy["Conditions"]
+    assert policy["Fields"] == {"Content-Type": opaque}
+
+
+@pytest.mark.django_db
+def test_an_attachment_that_may_be_shown_has_its_own_fixed_type(
+    user_alice, object_store
+):
+    core_storage, _ = object_store
+
+    get_upload_instructions(
+        make_manifest(user_alice, kind="att", filename="photo.png"), method="POST"
+    )
+
+    policy = core_storage.bucket.meta.client.generate_presigned_post.call_args.kwargs
+    assert {"Content-Type": "image/png"} in policy["Conditions"]
+    assert policy["Fields"] == {"Content-Type": "image/png"}
 
 
 @pytest.mark.django_db
