@@ -959,6 +959,7 @@ def test_topography_map_only_detrend_mode_round_trip(api_client, user_alice):
     topo.grant_permission(user_alice, "edit")
     api_client.force_login(user_alice)
     url = reverse("manager:topography-v2-detail", kwargs={"pk": topo.id})
+    version = Topography.objects.get(pk=topo.pk).data_version
 
     response = api_client.patch(url, {"detrend_mode": mode}, format="json")
 
@@ -966,7 +967,7 @@ def test_topography_map_only_detrend_mode_round_trip(api_client, user_alice):
     assert response.data["detrend_mode"] == mode
     stored = Topography.objects.get(pk=topo.pk)
     assert stored.detrend_mode == mode
-    assert stored.data_version == 2
+    assert stored.data_version == version + 1
 
 
 @_needs_map_only_modes
