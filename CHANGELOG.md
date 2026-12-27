@@ -21,6 +21,12 @@ Style, in short (keep to it so entries stay uniform):
 
 <!-- towncrier release notes start -->
 
+v1.4.0 (27Dec26)
+----------------
+
+- ENH: The dataset list can combine the groups mine, shared and public, and can
+  be ordered by one date per dataset
+
 v1.3.0 (23Dec26)
 ----------------
 
