@@ -105,7 +105,8 @@ def bob():
     [
         (None, False, False, False),
         ("view", True, False, False),
-        ("edit", True, True, False),
+        # Deleting needs no more than renewing, which replaces the result
+        ("edit", True, True, True),
         ("full", True, True, True),
     ],
 )
@@ -226,3 +227,16 @@ def test_other_user_cannot_read_the_dependencies(api_client, alice_result, bob):
 
     result.permissions.grant_for_user(bob, "view")
     assert api_client.get(url).status_code == 200
+
+
+@pytest.mark.django_db
+def test_the_submitter_can_delete_their_result(api_client, alice_result):
+    """With what submitting a result grants on it, which is edit."""
+    alice, _, result = alice_result
+    assert result.permissions.get_for_user(alice) in ("edit", "full")
+    result.permissions.revoke_from_user(alice)
+    result.permissions.grant_for_user(alice, "edit")
+    api_client.force_login(alice)
+
+    assert api_client.delete(_url(result)).status_code == 204
+    assert not WorkflowResult.objects.filter(id=result.id).exists()

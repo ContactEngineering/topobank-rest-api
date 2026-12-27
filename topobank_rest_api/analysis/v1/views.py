@@ -29,8 +29,10 @@ from topobank_rest_api.analysis.display_units import (
     natural_display_units,
     series_extents,
 )
-from topobank_rest_api.analysis.permissions import WorkflowPermissions
-from topobank_rest_api.authorization.permissions import ObjectPermission
+from topobank_rest_api.analysis.permissions import (
+    ResultPermission,
+    WorkflowPermissions,
+)
 from topobank_rest_api.manager.filters import own_surfaces
 from topobank_rest_api.utils import get_api_url
 
@@ -119,10 +121,9 @@ class ResultView(
     ).order_by("-task_start_time")
     serializer_class = ResultSerializer
     pagination_class = LimitOffsetPagination
-    # A single result is read, renewed and deleted by its id: each needs the
-    # permission of its method on that result (view, edit, full). The list
-    # is filtered by the controller.
-    permission_classes = [IsAuthenticatedOrReadOnly, ObjectPermission]
+    # A single result is read, renewed and deleted by its id: each needs a
+    # permission on that result. The list is filtered by the controller.
+    permission_classes = [IsAuthenticatedOrReadOnly, ResultPermission]
 
     @transaction.non_atomic_requests
     def list(self, request, *args, **kwargs):
