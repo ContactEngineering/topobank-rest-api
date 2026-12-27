@@ -16,7 +16,7 @@ from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.generics import get_object_or_404
 from rest_framework.pagination import LimitOffsetPagination
-from rest_framework.permissions import IsAdminUser
+from rest_framework.permissions import IsAdminUser, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 from topobank.analysis.models import Configuration, Workflow, WorkflowResult
 from topobank.analysis.registry import get_implementation, get_workflow_names
@@ -29,7 +29,10 @@ from topobank_rest_api.analysis.display_units import (
     natural_display_units,
     series_extents,
 )
-from topobank_rest_api.analysis.permissions import WorkflowPermissions
+from topobank_rest_api.analysis.permissions import (
+    ResultPermission,
+    WorkflowPermissions,
+)
 from topobank_rest_api.manager.filters import own_surfaces
 from topobank_rest_api.utils import get_api_url
 
@@ -118,6 +121,9 @@ class ResultView(
     ).order_by("-task_start_time")
     serializer_class = ResultSerializer
     pagination_class = LimitOffsetPagination
+    # A single result is read, renewed and deleted by its id: each needs a
+    # permission on that result. The list is filtered by the controller.
+    permission_classes = [IsAuthenticatedOrReadOnly, ResultPermission]
 
     @transaction.non_atomic_requests
     def list(self, request, *args, **kwargs):
@@ -145,8 +151,8 @@ class ResultView(
     @transaction.atomic
     def update(self, request, *args, **kwargs):
         """Renew existing analysis (PUT)."""
+        # `get_object` checks that the user may edit the result
         analysis = self.get_object()
-        analysis.authorize_user(request.user)
         if analysis.subject:
             new_analysis = analysis.submit_again()
             serializer = self.get_serializer(new_analysis)
