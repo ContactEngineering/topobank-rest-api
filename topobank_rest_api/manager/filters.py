@@ -1,10 +1,15 @@
 from django.contrib.postgres.search import SearchQuery
 from django.db.models import F, Func, OuterRef, Q, Subquery, TextField
+from django.db.models.functions import Coalesce, Greatest
 from rest_framework.exceptions import ParseError, PermissionDenied
 from topobank.manager.models import Surface
 
 ORDER_BY_FILTER_CHOICES = {"name": "name", "date": "-created_at"}
 SHARING_STATUS_FILTER_CHOICES = set(["all", "own", "others", "published"])
+# The groups of the dataset list, of which `sharing_status` can name several,
+# separated by commas. Unlike the choices above they overlap: a dataset a user
+# published is theirs and public.
+SHARING_GROUP_CHOICES = set(["mine", "shared", "public"])
 
 
 # v1 filter
@@ -67,10 +72,56 @@ def surfaces_shared_with(user, qs=None):
     return exclude_published(qs.exclude(created_by=user))
 
 
+def filter_by_sharing_groups(user, qs, groups):
+    """The datasets in any of `groups`, a union.
+
+    - ``mine``: created by the user, published or not;
+    - ``shared``: created by others, not published, and accessible to the user;
+    - ``public``: published.
+
+    `qs` is expected to be limited to what the user can see.
+    """
+    has_publications = hasattr(Surface, "publication")
+    published = Q(publication__isnull=False) if has_publications else None
+    union = Q(pk__in=[])  # Matches nothing
+    if user.is_authenticated:
+        # A visitor who is not signed in owns nothing and has nothing shared
+        if "mine" in groups:
+            union |= Q(created_by=user)
+        if "shared" in groups:
+            shared = ~Q(created_by=user)
+            if has_publications:
+                shared &= ~published
+            union |= shared
+    if "public" in groups and has_publications:
+        union |= published
+    return qs.filter(union)
+
+
+def dataset_date():
+    """The one date of a dataset, by which a list orders it: when it was
+    published, or else the later of when it was created and last modified.
+
+    A published dataset is a copy made at that moment and cannot change, so its
+    other dates say nothing more. For the others the two dates are not kept in
+    order (an import can carry the date of creation), hence the later one.
+    An expression to annotate with.
+    """
+    # PostgreSQL's GREATEST ignores a date that is not set
+    latest = Greatest(F("created_at"), F("updated_at"))
+    if hasattr(Surface, "publication"):
+        # Only present when the publication plugin is installed
+        return Coalesce(F("publication__datetime"), latest)
+    return latest
+
+
 # v1 filter
 def filter_by_sharing_status(request, qs):
     sharing_status = request.GET.get("sharing_status", default="all")
     if sharing_status not in SHARING_STATUS_FILTER_CHOICES:
+        groups = set(group.strip() for group in sharing_status.split(","))
+        if groups <= SHARING_GROUP_CHOICES:
+            return filter_by_sharing_groups(request.user, qs, groups)
         raise ParseError(f"Cannot filter for sharing status '{sharing_status}'.")
     if not request.user.is_authenticated and sharing_status in ("own", "others"):
         # A visitor who is not signed in owns nothing and has nothing shared
