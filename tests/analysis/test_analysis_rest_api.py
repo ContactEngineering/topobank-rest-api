@@ -434,11 +434,11 @@ def test_save_tag_analysis(
 
     # Check that named result does not return unnamed results
     with django_capture_on_commit_callbacks(execute=True) as callbacks:
-        response = api_client.get(reverse("analysis:named-result-list"))
+        response = api_client.get(f"{reverse('analysis:result-v2-list')}?named=true")
     assert len(callbacks) == 0
     assert WorkflowResult.objects.count() == 1  # We still have one (the saved analysis)
     assert response.status_code == 200
-    assert len(response.data) == 0
+    assert len(response.data["results"]) == 0
 
     # Set analysis name and description. `save` detaches a named result from its
     # subject, so this is all that naming a result takes.
@@ -467,13 +467,11 @@ def test_save_tag_analysis(
 
     # Check that we can query saved analysis
     with django_capture_on_commit_callbacks(execute=True) as callbacks:
-        response = api_client.get(
-            f"{reverse('analysis:named-result-list')}" f"?name=my-name"
-        )
+        response = api_client.get(f"{reverse('analysis:result-v2-list')}?named=true")
     assert len(callbacks) == 0
     assert WorkflowResult.objects.count() == 1  # We still have one (the saved analysis)
     assert response.status_code == 200
-    assert len(response.data) == 1
+    assert [r["name"] for r in response.data["results"]] == ["my-name"]
 
 
 @pytest.mark.django_db

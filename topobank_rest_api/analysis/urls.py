@@ -37,13 +37,6 @@ urlpatterns += [
         name="dependencies",
     ),
     # GET
-    # * Return named/save results
-    path(
-        "api/named-result",
-        view=v1.named_result,
-        name="named-result-list",
-    ),
-    # GET
     # * Triggers analyses if not yet running
     # * Return state of analyses
     # * Return plot configuration for finished analyses

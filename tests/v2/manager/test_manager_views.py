@@ -848,3 +848,167 @@ def test_surface_list_own_or_shared_is_empty_for_anonymous(
 
     assert response.status_code == status.HTTP_200_OK
     assert response.data["count"] == 0
+
+
+def _listed(api_client, **query):
+    response = api_client.get(reverse("manager:surface-v2-list"), query)
+    assert response.status_code == status.HTTP_200_OK
+    return [s["id"] for s in response.data["results"]]
+
+
+@pytest.mark.django_db
+def test_surface_list_groups_are_a_union(api_client, user_alice, user_bob):
+    """`sharing_status` takes several groups; the list is their union."""
+    mine = SurfaceFactory(created_by=user_alice)
+    shared = SurfaceFactory(created_by=user_bob)
+    shared.grant_permission(user_alice, "view")
+    SurfaceFactory(created_by=user_bob)  # Not accessible
+
+    api_client.force_login(user_alice)
+
+    assert _listed(api_client, sharing_status="mine") == [mine.id]
+    assert _listed(api_client, sharing_status="shared") == [shared.id]
+    assert sorted(_listed(api_client, sharing_status="mine,shared")) == sorted(
+        [mine.id, shared.id]
+    )
+    assert sorted(_listed(api_client, sharing_status="mine,shared,public")) == sorted(
+        [mine.id, shared.id]
+    )
+    # Nothing is published where the publication plugin is not installed
+    assert _listed(api_client, sharing_status="public") == []
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("sharing_status", ["mine", "shared", "mine,shared"])
+def test_surface_list_groups_are_empty_for_anonymous(
+    api_client, user_bob, sharing_status
+):
+    from topobank.authorization import get_anonymous_user
+
+    visible = SurfaceFactory(created_by=user_bob)
+    visible.grant_permission(get_anonymous_user(), "view")
+
+    assert _listed(api_client, sharing_status=sharing_status) == []
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("sharing_status", ["mine,nonsense", "", "mine,all"])
+def test_surface_list_refuses_unknown_groups(api_client, user_alice, sharing_status):
+    api_client.force_login(user_alice)
+    response = api_client.get(
+        reverse("manager:surface-v2-list") + f"?sharing_status={sharing_status}"
+    )
+    # An empty value is no filter at all
+    expected = status.HTTP_200_OK if sharing_status == "" else status.HTTP_400_BAD_REQUEST
+    assert response.status_code == expected
+
+
+@pytest.mark.django_db
+def test_surface_list_orders_by_the_latest_date(api_client, user_alice):
+    """`date` is the later of creation and modification, whichever that is."""
+    from datetime import datetime, timezone
+
+    def at(day):
+        return datetime(2026, 1, day, tzinfo=timezone.utc)
+
+    old = SurfaceFactory(created_by=user_alice)
+    edited = SurfaceFactory(created_by=user_alice)
+    imported = SurfaceFactory(created_by=user_alice)
+    undated = SurfaceFactory(created_by=user_alice)
+    # `update` leaves the automatic dates alone
+    Surface.objects.filter(pk=old.pk).update(created_at=at(1), updated_at=at(2))
+    Surface.objects.filter(pk=edited.pk).update(created_at=at(1), updated_at=at(9))
+    # Created later than modified, as an import with a recorded date can be
+    Surface.objects.filter(pk=imported.pk).update(created_at=at(5), updated_at=at(3))
+    Surface.objects.filter(pk=undated.pk).update(created_at=None, updated_at=at(4))
+
+    api_client.force_login(user_alice)
+
+    assert _listed(api_client, order="-date") == [
+        edited.id, imported.id, undated.id, old.id
+    ]
+    assert _listed(api_client, order="date") == [
+        old.id, undated.id, imported.id, edited.id
+    ]
+    # The dates on their own still order
+    assert _listed(api_client, order="created_at")[:3] == [
+        old.id, edited.id, imported.id
+    ] or _listed(api_client, order="created_at")[:3] == [
+        edited.id, old.id, imported.id
+    ]
+
+
+# TopographyViewSet Tests - Detrend modes for maps only (scan line alignment)
+
+_MAP_ONLY_DETREND_MODES = getattr(Topography, "MAP_ONLY_DETREND_MODES", ())
+_needs_map_only_modes = pytest.mark.skipif(
+    not _MAP_ONLY_DETREND_MODES,
+    reason="the installed topobank has no detrend modes for maps only",
+)
+
+
+@_needs_map_only_modes
+@pytest.mark.django_db
+def test_topography_map_only_detrend_mode_round_trip(api_client, user_alice):
+    """Editable with edit permission; a new version of the data."""
+    from topobank.testing.factories import Topography2DFactory
+
+    mode = _MAP_ONLY_DETREND_MODES[0]
+    surface = SurfaceFactory(created_by=user_alice)
+    topo = Topography2DFactory(surface=surface, size_x=1, size_y=1)
+    topo.grant_permission(user_alice, "edit")
+    api_client.force_login(user_alice)
+    url = reverse("manager:topography-v2-detail", kwargs={"pk": topo.id})
+
+    response = api_client.patch(url, {"detrend_mode": mode}, format="json")
+
+    assert response.status_code == status.HTTP_200_OK, response.data
+    assert response.data["detrend_mode"] == mode
+    stored = Topography.objects.get(pk=topo.pk)
+    assert stored.detrend_mode == mode
+    assert stored.data_version == 2
+
+
+@_needs_map_only_modes
+@pytest.mark.django_db
+def test_topography_map_only_detrend_mode_needs_edit_permission(
+    api_client, user_alice, user_bob
+):
+    from topobank.testing.factories import Topography2DFactory
+
+    surface = SurfaceFactory(created_by=user_bob)
+    topo = Topography2DFactory(surface=surface, size_x=1, size_y=1)
+    topo.grant_permission(user_alice, "view")
+    api_client.force_login(user_alice)
+    url = reverse("manager:topography-v2-detail", kwargs={"pk": topo.id})
+
+    response = api_client.patch(
+        url, {"detrend_mode": _MAP_ONLY_DETREND_MODES[0]}, format="json"
+    )
+
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert Topography.objects.get(pk=topo.pk).detrend_mode == "center"
+
+
+@_needs_map_only_modes
+@pytest.mark.django_db
+def test_topography_map_only_detrend_mode_of_a_line_scan(
+    api_client, user_alice, one_line_scan
+):
+    """Refused for a line scan, whose other detrend modes are still accepted."""
+    one_line_scan.created_by = user_alice
+    one_line_scan.save()
+    one_line_scan.grant_permission(user_alice, "edit")
+    assert one_line_scan.resolution_x is not None
+    assert one_line_scan.resolution_y is None
+    api_client.force_login(user_alice)
+    url = reverse("manager:topography-v2-detail", kwargs={"pk": one_line_scan.id})
+
+    for mode in _MAP_ONLY_DETREND_MODES:
+        response = api_client.patch(url, {"detrend_mode": mode}, format="json")
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "detrend_mode" in response.data
+    assert Topography.objects.get(pk=one_line_scan.pk).detrend_mode == "height"
+
+    response = api_client.patch(url, {"detrend_mode": "center"}, format="json")
+    assert response.status_code == status.HTTP_200_OK, response.data

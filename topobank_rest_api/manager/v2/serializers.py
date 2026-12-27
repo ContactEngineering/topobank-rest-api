@@ -61,6 +61,9 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
             # How the data was processed, as the data file says
             "detected_data_history",
             "data_processing_steps",
+            # Position in the dataset; changed through the dataset's
+            # `measurement-order` route
+            "position",
         ]
         fields = read_only_fields + [
             "surface",
@@ -161,6 +164,18 @@ class TopographyV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
             s = ", ".join([f"`{name}`" for name in read_only_fields])
             raise serializers.ValidationError(
                 f"{s} {'is' if len(read_only_fields) == 1 else 'are'} given by the data file and cannot be set"
+            )
+
+        # Detrend modes for maps only, e.g. those that align scan lines, are
+        # refused for a measurement known to be a line scan (once inspected).
+        # A topobank without such modes names none.
+        if (
+            data.get("detrend_mode") in getattr(Topography, "MAP_ONLY_DETREND_MODES", ())
+            and self.instance.resolution_x is not None
+            and self.instance.resolution_y is None
+        ):
+            raise serializers.ValidationError(
+                {"detrend_mode": "This detrend mode is for maps; a line scan has a single scan line."}
             )
 
         return super().validate(data)
@@ -357,6 +372,16 @@ class SurfaceV2Serializer(StrictFieldMixin, serializers.HyperlinkedModelSerializ
         }
 
 
+class MeasurementOrderSerializer(serializers.Serializer):
+    """The order of the measurements of a dataset."""
+
+    measurements = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        allow_empty=True,
+        help_text="Ids of all measurements of the dataset, in the new order.",
+    )
+
+
 class ZipContainerV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
     """v2 Serializer for ZipContainer model."""
 
@@ -424,3 +449,68 @@ class ZipContainerV2Serializer(StrictFieldMixin, TaskStateModelSerializer):
                 request=request,
             )
         }
+
+
+class DeletedSurfaceV2Serializer(serializers.ModelSerializer):
+    """A deleted dataset in the recycle bin."""
+
+    class Meta:
+        model = Surface
+        fields = [
+            "id",
+            "url",
+            "name",
+            "deleted_at",
+            "deleted_by",
+            "permanently_deleted_at",
+            "nb_measurements",
+            "restore_url",
+        ]
+        read_only_fields = fields
+
+    url = serializers.HyperlinkedIdentityField(
+        view_name="manager:deleted-surface-v2-detail", read_only=True
+    )
+    deleted_by = UserField(read_only=True)
+    permanently_deleted_at = serializers.DateTimeField(read_only=True)
+    nb_measurements = serializers.IntegerField(
+        read_only=True,
+        help_text="Number of measurements deleted together with the dataset, "
+        "which are restored with it",
+    )
+    restore_url = serializers.HyperlinkedIdentityField(
+        view_name="manager:deleted-surface-v2-restore", read_only=True
+    )
+
+
+class DeletedTopographyV2Serializer(serializers.ModelSerializer):
+    """A measurement in the recycle bin, deleted on its own (a measurement deleted
+    with its dataset is restored with the dataset)."""
+
+    class Meta:
+        model = Topography
+        fields = [
+            "id",
+            "url",
+            "name",
+            "surface",
+            "surface_name",
+            "deleted_at",
+            "deleted_by",
+            "permanently_deleted_at",
+            "restore_url",
+        ]
+        read_only_fields = fields
+
+    url = serializers.HyperlinkedIdentityField(
+        view_name="manager:deleted-topography-v2-detail", read_only=True
+    )
+    surface = serializers.HyperlinkedRelatedField(
+        view_name="manager:surface-v2-detail", read_only=True
+    )
+    surface_name = serializers.CharField(source="surface.name", read_only=True)
+    deleted_by = UserField(read_only=True)
+    permanently_deleted_at = serializers.DateTimeField(read_only=True)
+    restore_url = serializers.HyperlinkedIdentityField(
+        view_name="manager:deleted-topography-v2-restore", read_only=True
+    )

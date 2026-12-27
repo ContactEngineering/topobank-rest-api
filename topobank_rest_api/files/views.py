@@ -9,7 +9,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 from topobank.authorization.models import EDIT, VIEW
-from topobank.files.models import ManifestSet, Manifest
+from topobank.files.models import Manifest, ManifestSet
 
 from topobank_rest_api.files.permissions import ManifestPermission
 from topobank_rest_api.utils import storage_is_object_store
@@ -39,8 +39,15 @@ class FileManifestViewSet(
                     self.request,
                     message="This folder is read-only.",
                 )
+            if not folder.has_permission(self.request.user, EDIT):
+                self.permission_denied(
+                    self.request,
+                    message="The user does not have write access to this folder.",
+                )
+            # Files that users add to a folder are attachments; everything
+            # else in a folder is written by the system
             serializer.save(permissions=folder.permissions, folder=folder,
-                            created_by=self.request.user)
+                            created_by=self.request.user, kind="att")
         else:
             self.permission_denied(
                 self.request,

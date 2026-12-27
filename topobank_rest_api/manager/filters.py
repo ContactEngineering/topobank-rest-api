@@ -1,10 +1,15 @@
 from django.contrib.postgres.search import SearchQuery
-from django.db.models import F, OuterRef, Q, Subquery
+from django.db.models import F, Func, OuterRef, Q, Subquery, TextField
+from django.db.models.functions import Coalesce, Greatest
 from rest_framework.exceptions import ParseError, PermissionDenied
 from topobank.manager.models import Surface
 
 ORDER_BY_FILTER_CHOICES = {"name": "name", "date": "-created_at"}
 SHARING_STATUS_FILTER_CHOICES = set(["all", "own", "others", "published"])
+# The groups of the dataset list, of which `sharing_status` can name several,
+# separated by commas. Unlike the choices above they overlap: a dataset a user
+# published is theirs and public.
+SHARING_GROUP_CHOICES = set(["mine", "shared", "public"])
 
 
 # v1 filter
@@ -41,27 +46,91 @@ def filter_by_search_term(request, qs):
     )
 
 
+def exclude_published(qs):
+    """Leave out published datasets.
+
+    Every published version is a copy of a dataset, listed on its own.
+    """
+    if hasattr(Surface, "publication"):
+        # Only present when the publication plugin is installed
+        qs = qs.exclude(publication__isnull=False)
+    return qs
+
+
+def own_surfaces(user, qs=None):
+    """The datasets of a user: those they created, without published versions."""
+    if qs is None:
+        qs = Surface.objects.for_user(user)
+    return exclude_published(qs.filter(created_by=user))
+
+
+def surfaces_shared_with(user, qs=None):
+    """The datasets others gave a user access to, without published versions,
+    which everybody can see."""
+    if qs is None:
+        qs = Surface.objects.for_user(user)
+    return exclude_published(qs.exclude(created_by=user))
+
+
+def filter_by_sharing_groups(user, qs, groups):
+    """The datasets in any of `groups`, a union.
+
+    - ``mine``: created by the user, published or not;
+    - ``shared``: created by others, not published, and accessible to the user;
+    - ``public``: published.
+
+    `qs` is expected to be limited to what the user can see.
+    """
+    has_publications = hasattr(Surface, "publication")
+    published = Q(publication__isnull=False) if has_publications else None
+    union = Q(pk__in=[])  # Matches nothing
+    if user.is_authenticated:
+        # A visitor who is not signed in owns nothing and has nothing shared
+        if "mine" in groups:
+            union |= Q(created_by=user)
+        if "shared" in groups:
+            shared = ~Q(created_by=user)
+            if has_publications:
+                shared &= ~published
+            union |= shared
+    if "public" in groups and has_publications:
+        union |= published
+    return qs.filter(union)
+
+
+def dataset_date():
+    """The one date of a dataset, by which a list orders it: when it was
+    published, or else the later of when it was created and last modified.
+
+    A published dataset is a copy made at that moment and cannot change, so its
+    other dates say nothing more. For the others the two dates are not kept in
+    order (an import can carry the date of creation), hence the later one.
+    An expression to annotate with.
+    """
+    # PostgreSQL's GREATEST ignores a date that is not set
+    latest = Greatest(F("created_at"), F("updated_at"))
+    if hasattr(Surface, "publication"):
+        # Only present when the publication plugin is installed
+        return Coalesce(F("publication__datetime"), latest)
+    return latest
+
+
 # v1 filter
 def filter_by_sharing_status(request, qs):
     sharing_status = request.GET.get("sharing_status", default="all")
     if sharing_status not in SHARING_STATUS_FILTER_CHOICES:
+        groups = set(group.strip() for group in sharing_status.split(","))
+        if groups <= SHARING_GROUP_CHOICES:
+            return filter_by_sharing_groups(request.user, qs, groups)
         raise ParseError(f"Cannot filter for sharing status '{sharing_status}'.")
     if not request.user.is_authenticated and sharing_status in ("own", "others"):
         # A visitor who is not signed in owns nothing and has nothing shared
         # with them; they only see published datasets (ce-ui#308)
         return qs.none()
     if sharing_status == "own":
-        qs = qs.filter(created_by=request.user)
-        if hasattr(Surface, "publication"):
-            qs = qs.exclude(
-                publication__isnull=False
-            )  # exclude published and own surfaces
+        qs = own_surfaces(request.user, qs)
     elif sharing_status == "others":
-        qs = qs.exclude(created_by=request.user)
-        if hasattr(Surface, "publication"):
-            qs = qs.exclude(
-                publication__isnull=False
-            )  # exclude published and own surfaces
+        qs = surfaces_shared_with(request.user, qs)
     elif sharing_status == "published":
         if hasattr(Surface, "publication"):
             qs = qs.filter(publication__isnull=False)
@@ -74,16 +143,43 @@ def filter_by_sharing_status(request, qs):
     return qs
 
 
-# v1 filter
-def filter_by_author(request, qs):
-    """Filter queryset by the name of the creating user.
+class AuthorNames(Func):
+    """The full names in the author list of a publication, one per line.
 
-    Each `author` query parameter is matched case-insensitively as a substring
-    of the creator's name; multiple parameters must all match (AND).
+    Only the names: the list also has affiliations and ORCID iDs, which a search
+    for an author must not match.
     """
-    for author in request.query_params.getlist("author"):
-        if author:
-            qs = qs.filter(created_by__name__icontains=author)
+
+    template = (
+        "(SELECT string_agg("
+        "concat_ws(' ', author->>'first_name', author->>'last_name'), chr(10)) "
+        "FROM jsonb_path_query(%(expressions)s, '$[*]') AS author)"
+    )
+    output_field = TextField()
+
+
+# v1 and v2 filter
+def filter_by_author(request, qs):
+    """Filter queryset by the name of an author.
+
+    The authors of a dataset are the user who created it and, once it is
+    published, the people in the author list of the publication, who need not
+    have an account. Each `author` query parameter is matched case-insensitively
+    as a substring of a full name; multiple parameters must all match (AND), but
+    can match different authors.
+    """
+    authors = [author for author in request.query_params.getlist("author") if author]
+    if not authors:
+        return qs
+    # The author list only exists when the publication plugin is installed
+    has_publications = hasattr(Surface, "publication")
+    if has_publications:
+        qs = qs.alias(_author_names=AuthorNames("publication__authors_json"))
+    for author in authors:
+        match = Q(created_by__name__icontains=author)
+        if has_publications:
+            match |= Q(_author_names__icontains=author)
+        qs = qs.filter(match)
     return qs
 
 

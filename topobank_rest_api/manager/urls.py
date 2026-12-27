@@ -12,6 +12,14 @@ router.register(r"api/surface", v1.SurfaceViewSet, basename="surface-api")
 router.register(r"v2/topography", v2.TopographyViewSet, basename="topography-v2")
 router.register(r"v2/surface", v2.SurfaceViewSet, basename="surface-v2")
 router.register(r"v2/zip-container", v2.ZipContainerViewSet, basename="zip-container-v2")
+router.register(
+    r"v2/deleted-surface", v2.DeletedSurfaceViewSet, basename="deleted-surface-v2"
+)
+router.register(
+    r"v2/deleted-topography",
+    v2.DeletedTopographyViewSet,
+    basename="deleted-topography-v2",
+)
 
 urlpatterns = router.urls
 

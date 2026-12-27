@@ -501,3 +501,10 @@ def test_string_or_integer_field_to_representation_string():
     result = field.to_representation("test_string")
 
     assert result == "test_string"
+
+
+def test_permissions_field_carries_its_schema():
+    """The OpenAPI schema of `PermissionsField` (an object with id, url and
+    allow) is attached to the field, not to a neighbouring definition."""
+    schema = PermissionsField._spectacular_annotation["field"]
+    assert schema["required"] == ["id", "url", "allow"]

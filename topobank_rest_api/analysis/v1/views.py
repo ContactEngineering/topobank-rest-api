@@ -2,9 +2,8 @@ import logging
 from collections import defaultdict
 
 import pydantic
-from django.conf import settings
 from django.db import transaction
-from django.db.models import Case, Count, F, Max, Sum, Value, When
+from django.db.models import Case, Count, Exists, F, Max, OuterRef, Q, Sum, Value, When
 from django.http import Http404, HttpResponseBadRequest
 from drf_spectacular.utils import (
     OpenApiParameter,
@@ -31,6 +30,7 @@ from topobank_rest_api.analysis.display_units import (
     series_extents,
 )
 from topobank_rest_api.analysis.permissions import WorkflowPermissions
+from topobank_rest_api.manager.filters import own_surfaces
 from topobank_rest_api.utils import get_api_url
 
 from ...files.serializers import ManifestSerializer
@@ -217,37 +217,6 @@ def pending(request):
 
 
 @extend_schema(
-    parameters=[
-        OpenApiParameter(
-            name="name",
-            type=str,
-            location=OpenApiParameter.QUERY,
-            description="Filter results by name (case-insensitive contains)",
-            required=False,
-        ),
-    ],
-    request=None,
-    responses=ResultSerializer(many=True),
-)
-@api_view(["GET"])
-@transaction.non_atomic_requests
-def named_result(request):
-    queryset = WorkflowResult.objects.for_user(request.user)
-    name = request.query_params.get("name", None)
-    if name is None:
-        queryset = queryset.filter(name__isnull=False)
-    else:
-        queryset = queryset.filter(name__icontains=name)
-    return Response(
-        ResultSerializer(
-            queryset.order_by("-task_start_time"),
-            many=True,
-            context={"request": request},
-        ).data
-    )
-
-
-@extend_schema(
     description="Get series card view data for plotting workflow results",
     request=None,
     responses=OpenApiTypes.OBJECT,
@@ -377,7 +346,6 @@ def series_card_view(request, **kwargs):
             "yAxisLabel": y_axis_label,
             "xAxisType": _get_axis_type("xscale"),
             "yAxisType": _get_axis_type("yscale"),
-            "outputBackend": settings.BOKEH_OUTPUT_BACKEND,
         }
     )
 
@@ -625,6 +593,25 @@ def series_card_view(request, **kwargs):
     return Response(context)
 
 
+def _analyses_on_own_data(user):
+    """The analyses of the datasets of a user and of their measurements.
+
+    It does not matter who ran them. An analysis of several datasets counts if all
+    of them belong to the user. Analyses of tags do not count: a tag is not owned
+    by anybody and can be on datasets of several users.
+    """
+    own = own_surfaces(user)
+    members = WorkflowResult.surfaces.through.objects
+    return WorkflowResult.objects.filter(
+        Q(subject_topography__in=Topography.objects.filter(surface__in=own))
+        | Q(subject_surface__in=own)
+        | Q(pk__in=members.filter(surface__in=own).values("workflowresult"))
+        & ~Exists(
+            members.filter(workflowresult=OuterRef("pk")).exclude(surface__in=own)
+        )
+    )
+
+
 @extend_schema(
     description="Get statistics about workflow results",
     request=None,
@@ -639,9 +626,7 @@ def statistics(request):
     if not request.user.is_anonymous:
         stats = {
             **stats,
-            "nb_analyses_of_user": WorkflowResult.objects.for_user(
-                request.user
-            ).count(),
+            "nb_analyses_of_user": _analyses_on_own_data(request.user).count(),
         }
     return Response(stats)
 

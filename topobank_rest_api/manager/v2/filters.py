@@ -1,9 +1,10 @@
 from django.db.models import Count, Subquery
 from django_filters.rest_framework import FilterSet, filters
-
 from topobank.manager.models import Surface, Topography
 
 from ..filters import (
+    dataset_date,
+    filter_by_author,
     filter_by_search_term,
     filter_by_sharing_status,
     filter_to_latest_version,
@@ -78,7 +79,7 @@ class TopographyViewFilterSet(FilterSet):
     owned_by = filters.CharFilter(field_name="owned_by__name", lookup_expr="icontains")
 
     order = filters.OrderingFilter(
-        fields=['created_at', 'updated_at']
+        fields=['created_at', 'updated_at', 'name']
     )
 
     class Meta:
@@ -132,6 +133,16 @@ class TopographyViewFilterSet(FilterSet):
         return queryset.filter(id__in=Subquery(matching_ids))
 
 
+class DatasetOrderingFilter(filters.OrderingFilter):
+    """Orders datasets, also by `date`: when a dataset was published, or else
+    the later of when it was created and last modified (see `dataset_date`)."""
+
+    def filter(self, qs, value):
+        if value and any(key.lstrip("-") == "date" for key in value):
+            qs = qs.annotate(date=dataset_date())
+        return super().filter(qs, value)
+
+
 class SurfaceViewFilterSet(FilterSet):
     """
     FilterSet for Surface model.
@@ -155,15 +166,15 @@ class SurfaceViewFilterSet(FilterSet):
 
     # Filters the dataset list needs, shared with v1 (see ../filters.py):
     # full-text search over the precomputed search document, the
-    # own/others/published selector, author chips, and collapsing published
+    # selector of the groups mine/shared/public, author chips, and collapsing published
     # versions to the latest one.
     search = filters.CharFilter(method="filter_search")
     sharing_status = filters.CharFilter(method="filter_sharing_status")
     author = filters.CharFilter(method="filter_author")
     latest_versions = filters.BooleanFilter(method="filter_latest_versions")
 
-    order = filters.OrderingFilter(
-        fields=['created_at', 'updated_at', 'name']
+    order = DatasetOrderingFilter(
+        fields=['date', 'created_at', 'updated_at', 'name']
     )
 
     class Meta:
@@ -195,11 +206,8 @@ class SurfaceViewFilterSet(FilterSet):
         return filter_by_sharing_status(self.request, queryset)
 
     def filter_author(self, queryset, name, value):
-        # Multiple `author` parameters must all match (AND), like in v1
-        for author in self.request.query_params.getlist("author"):
-            if author:
-                queryset = queryset.filter(created_by__name__icontains=author)
-        return queryset
+        # The shared filter reads the `author` query parameters itself
+        return filter_by_author(self.request, queryset)
 
     def filter_latest_versions(self, queryset, name, value):
         if value:
