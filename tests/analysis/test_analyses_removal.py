@@ -45,7 +45,7 @@ from topobank.testing.factories import (
             {
                 "instrument_parameters": {"tip_radius": {"unit": "nm"}},
             },
-            400,  # value is missing
+            200,  # a parameter without a value is not set
         ),
     ],
 )
