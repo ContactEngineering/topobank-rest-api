@@ -123,17 +123,32 @@ def test_list_surface_permissions(api_client, handle_usage_statistics):
             assert False, "Unknown user"
 
 
+def _recipients(text):
+    """The ids of the users notified about something, one for each notification."""
+    return sorted(
+        Notification.objects.filter(
+            verb="dataset", description__contains=text
+        ).values_list("recipient_id", flat=True)
+    )
+
+
 @pytest.mark.django_db
-def test_notification_when_deleting_shared_stuff(api_client):
+@pytest.mark.parametrize(
+    "surface_view", ["manager:surface-api-detail", "manager:surface-v2-detail"]
+)
+def test_notification_when_deleting_shared_stuff(api_client, surface_view):
     user1 = UserFactory()
     user2 = UserFactory()
-    surface = SurfaceFactory(created_by=user1)
-    topography = Topography1DFactory(surface=surface)
+    user3 = UserFactory()
+    UserFactory()  # has no access, is never notified
+    surface = SurfaceFactory(created_by=user1, name="Shared surface")
+    topography = Topography1DFactory(surface=surface, name="Shared topography")
 
     surface.grant_permission(user2, "full")
+    surface.grant_permission(user3, "view")
 
     #
-    # First: user2 deletes the topography, user1 should be notified
+    # First: user2 deletes the topography, user1 and user3 should be notified
     #
     api_client.force_login(user2)
 
@@ -142,30 +157,18 @@ def test_notification_when_deleting_shared_stuff(api_client):
     )
     assert response.status_code == 204  # redirect
 
-    assert (
-        Notification.objects.filter(
-            recipient=user1, verb="dataset", description__contains=topography.name
-        ).count()
-        == 1
-    )
+    assert _recipients(topography.name) == sorted([user1.pk, user3.pk])
     api_client.logout()
 
     #
-    # Second: user1 deletes the surface, user2 should be notified
+    # Second: user1 deletes the surface, user2 and user3 should be notified
     #
     api_client.force_login(user1)
 
-    response = api_client.delete(
-        reverse("manager:surface-api-detail", kwargs=dict(pk=surface.pk))
-    )
+    response = api_client.delete(reverse(surface_view, kwargs=dict(pk=surface.pk)))
     assert response.status_code == 204  # redirect
 
-    assert (
-        Notification.objects.filter(
-            recipient=user2, verb="dataset", description__contains=surface.name
-        ).count()
-        == 1
-    )
+    assert _recipients(surface.name) == sorted([user2.pk, user3.pk])
     api_client.logout()
 
 
