@@ -140,3 +140,80 @@ def test_topography_list_filter_respects_permissions(
     topo_ids = [t["id"] for t in response.data["results"]]
     assert topo_alice.id in topo_ids
     assert topo_bob.id not in topo_ids
+
+
+# Names whose slug, and so whose `path`, differs from the name
+TAG_NAMES_THAT_ARE_NOT_THEIR_PATH = [
+    "C++",
+    "Größe",
+    "50 µm",
+    "v1.2",
+    "sand (coarse)",
+    "material/C#",
+    "x" * 70,
+]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("list_name", ["surface-v2-list", "topography-v2-list"])
+@pytest.mark.parametrize("tag_name", TAG_NAMES_THAT_ARE_NOT_THEIR_PATH)
+@pytest.mark.parametrize("parameter", ["tag", "tag_startswith"])
+def test_list_filter_by_tag_matches_the_name(
+    api_client, user_alice, list_name, tag_name, parameter
+):
+    """A tag is found by its name, whatever characters the name has."""
+    surface = SurfaceFactory(created_by=user_alice)
+    surface.tags = [tag_name]
+    surface.save()
+    topo = Topography1DFactory(surface=surface, created_by=user_alice)
+    other = SurfaceFactory(created_by=user_alice)
+    other.tags = ["other"]
+    other.save()
+    other_topo = Topography1DFactory(surface=other, created_by=user_alice)
+
+    api_client.force_login(user_alice)
+    response = api_client.get(reverse(f"manager:{list_name}"), {parameter: tag_name})
+
+    assert response.status_code == status.HTTP_200_OK
+    expected, unexpected = (
+        (surface, other) if list_name == "surface-v2-list" else (topo, other_topo)
+    )
+    assert [r["id"] for r in response.data["results"]] == [expected.id]
+    assert unexpected.id not in [r["id"] for r in response.data["results"]]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("list_name", ["surface-v2-list", "topography-v2-list"])
+def test_list_filter_by_tag_keeps_tags_with_the_same_slug_apart(
+    api_client, user_alice, list_name
+):
+    """ "C", "C++" and "C#" all have the path "c"; `tag=C` finds only "C"."""
+    ids = {}
+    for tag_name in ["C", "C++", "C#"]:
+        surface = SurfaceFactory(created_by=user_alice)
+        surface.tags = [tag_name]
+        surface.save()
+        topo = Topography1DFactory(surface=surface, created_by=user_alice)
+        ids[tag_name] = surface.id if list_name == "surface-v2-list" else topo.id
+
+    api_client.force_login(user_alice)
+    response = api_client.get(reverse(f"manager:{list_name}"), {"tag": "C"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [ids["C"]]
+
+
+@pytest.mark.django_db
+def test_surface_list_filter_by_tag_contains_matches_the_name(api_client, user_alice):
+    surface = SurfaceFactory(created_by=user_alice)
+    surface.tags = ["grain size 50 µm"]
+    surface.save()
+    other = SurfaceFactory(created_by=user_alice)
+    other.tags = ["other"]
+    other.save()
+
+    api_client.force_login(user_alice)
+    response = api_client.get(reverse("manager:surface-v2-list"), {"tag_contains": "50 µm"})
+
+    assert response.status_code == status.HTTP_200_OK
+    assert [r["id"] for r in response.data["results"]] == [surface.id]
