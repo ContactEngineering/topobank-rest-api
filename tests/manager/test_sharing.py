@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 from topobank_rest_api.utils import get_api_url
 from django.shortcuts import reverse
-from notifications.models import Notification
 
+from topobank.notifications.models import Notification
 from topobank.testing.factories import (
     FIXTURE_DATA_DIR,
     SurfaceFactory,
@@ -144,7 +144,7 @@ def test_notification_when_deleting_shared_stuff(api_client):
 
     assert (
         Notification.objects.filter(
-            recipient=user1, verb="delete", description__contains=topography.name
+            recipient=user1, verb="dataset", description__contains=topography.name
         ).count()
         == 1
     )
@@ -162,7 +162,7 @@ def test_notification_when_deleting_shared_stuff(api_client):
 
     assert (
         Notification.objects.filter(
-            recipient=user2, verb="delete", description__contains=surface.name
+            recipient=user2, verb="dataset", description__contains=surface.name
         ).count()
         == 1
     )

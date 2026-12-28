@@ -4,6 +4,7 @@ import tempfile
 from datetime import timedelta
 
 import environ
+from topobank.notifications import NOTIFICATIONS_APP
 
 env = environ.Env()
 
@@ -23,7 +24,7 @@ INSTALLED_APPS = [
     "allauth.socialaccount",
     "rest_framework",
     "storages",
-    "notifications",
+    NOTIFICATIONS_APP,
     "tagulous",
     "termsandconditions",
     "django_celery_results",
