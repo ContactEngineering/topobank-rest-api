@@ -21,6 +21,14 @@ Style, in short (keep to it so entries stay uniform):
 
 <!-- towncrier release notes start -->
 
+v1.4.1 (28Dec26)
+----------------
+
+- BUG: Uploads are held to the size limit of their kind and stored with a fixed
+  content type; files written by the system no longer accept uploads
+- BUG: A single analysis result can be read only with view access and deleted
+  only with edit access; the first version of the API checked neither
+
 v1.4.0 (27Dec26)
 ----------------
 
