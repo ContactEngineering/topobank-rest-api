@@ -1,8 +1,10 @@
 """Tests for topobank.manager.v2 serializers."""
 
 import pytest
+from django.urls import reverse
 from topobank.manager.models import Manifest
 from topobank.manager.zip_model import ZipContainer
+from topobank.properties.models import Property
 from topobank.testing.factories import (
     PermissionSetFactory,
     PropertyFactory,
@@ -559,6 +561,24 @@ def test_surface_v2_serializer_properties_field(api_rf, user_alice):
 
     assert "key2" in data["properties"]
     assert data["properties"]["key2"]["value"] == 123
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("basename", ["surface-v2", "surface-api"])
+def test_a_property_that_is_not_finite_is_left_out(client, user_alice, basename, value):
+    # topobank refuses such a value today, but may have stored it before. JSON
+    # has no such number, so it made the whole response fail
+    surface = SurfaceFactory(created_by=user_alice)
+    PropertyFactory.create(name="good", value=1.5, unit="m", surface=surface)
+    bad = PropertyFactory.create(name="bad", value=1.0, unit="m", surface=surface)
+    Property.objects.filter(pk=bad.pk).update(value_numerical=value)
+    client.force_login(user_alice)
+
+    response = client.get(reverse(f"manager:{basename}-detail", kwargs={"pk": surface.pk}))
+
+    assert response.status_code == 200
+    assert response.json()["properties"] == {"good": {"value": 1.5, "unit": "m"}}
 
 
 @pytest.mark.django_db

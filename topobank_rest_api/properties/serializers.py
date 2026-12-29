@@ -1,3 +1,5 @@
+import math
+
 from django.db import transaction
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -35,6 +37,10 @@ class PropertiesField(serializers.Field):
     def to_representation(self, value):
         ret = {}
         for prop in value.all():
+            if prop.is_numerical and not math.isfinite(prop.value):
+                # NaN or an infinity, stored before topobank refused them. JSON
+                # has no such number, and rendering the response would fail
+                continue
             ret[prop.name] = {"value": prop.value}
             if prop.unit is not None:
                 ret[prop.name]["unit"] = str(prop.unit)
