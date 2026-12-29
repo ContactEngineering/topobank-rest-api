@@ -10,6 +10,8 @@ from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnl
 from rest_framework.response import Response
 from topobank.authorization.models import EDIT, VIEW
 from topobank.files.models import Manifest, ManifestSet
+from topobank.files.upload import format_bytes_binary, max_upload_bytes
+from topobank.files.utils import USER_UPLOAD_KINDS
 
 from topobank_rest_api.files.permissions import ManifestPermission
 from topobank_rest_api.utils import storage_is_object_store
@@ -93,12 +95,28 @@ def upload_local(request, manifest_id: int):
             f"A file already exists for manifest {manifest}. Cannot accept upload."
         )
 
+    # Only files that users upload, and no larger than an object store would
+    # accept for a file of that kind
+    if manifest.kind not in USER_UPLOAD_KINDS:
+        return HttpResponseBadRequest(
+            f"The file of manifest {manifest} is not uploaded by users."
+        )
+    max_bytes = max_upload_bytes(manifest.kind)
+
     _log.debug(f"Receiving uploaded files for {manifest}...")
     nb_files = 0
     for key, file in request.FILES.items():
         nb_files += 1
         if nb_files > 1:
             return HttpResponseBadRequest("Upload can only accept single files.")
+        if file.size > max_bytes:
+            return Response(
+                {
+                    "message": f"The file has {format_bytes_binary(file.size)}, "
+                    f"more than the {format_bytes_binary(max_bytes)} allowed."
+                },
+                status=413,
+            )
         with transaction.atomic():
             manifest.finish_upload(file)
 
