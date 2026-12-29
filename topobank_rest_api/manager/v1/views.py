@@ -8,7 +8,6 @@ from django.http import HttpResponseBadRequest, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from drf_spectacular.utils import OpenApiParameter, OpenApiTypes, extend_schema
-from notifications.signals import notify
 from rest_framework import mixins, viewsets
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import ParseError, PermissionDenied
@@ -22,6 +21,7 @@ from rest_framework.response import Response
 from topobank.files.models import Manifest
 from topobank.manager.models import Surface, Tag, Topography
 from topobank.manager.tasks import import_container_from_url
+from topobank.notifications import notify
 from topobank.supplib.versions import get_versions
 from topobank.taskapp.utils import run_task
 
@@ -107,13 +107,12 @@ class SurfaceViewSet(UserUpdateMixin, viewsets.ModelViewSet):
     def _notify(self, instance, verb):
         user = self.request.user
         other_users = instance.permissions.user_permissions.filter(~Q(user__id=user.id))
-        for u in other_users:
-            notify.send(
-                sender=user,
-                verb=verb,
-                recipient=u.user,
-                description=f"User '{user.name}' {verb}d digital surface twin '{instance.name}'.",
-            )
+        notify(
+            [u.user for u in other_users.select_related("user")],
+            "dataset",
+            f"User '{user.name}' {verb}d digital surface twin '{instance.name}'.",
+            actor=user,
+        )
 
     def get_queryset(self):
         # Return empty queryset for schema generation
@@ -177,14 +176,12 @@ class TopographyViewSet(
     def _notify(self, instance, verb):
         user = self.request.user
         other_users = instance.permissions.user_permissions.filter(~Q(user__id=user.id))
-        for u in other_users:
-            notify.send(
-                sender=user,
-                verb=verb,
-                recipient=u.user,
-                description=f"User '{user.name}' {verb}d digital surface twin "
-                f"'{instance.name}'.",
-            )
+        notify(
+            [u.user for u in other_users.select_related("user")],
+            "dataset",
+            f"User '{user.name}' {verb}d digital surface twin '{instance.name}'.",
+            actor=user,
+        )
 
     def get_queryset(self):
         # Return empty queryset for schema generation

@@ -12,7 +12,6 @@ from drf_spectacular.utils import (
     extend_schema_view,
     inline_serializer,
 )
-from notifications.signals import notify
 from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import ValidationError
@@ -24,6 +23,7 @@ from topobank.authorization import get_permission_model
 from topobank.authorization.models import FULL
 from topobank.manager.models import RestoreError, Surface, Topography
 from topobank.manager.zip_model import ZipContainer
+from topobank.notifications import notify
 from topobank.taskapp.utils import run_task
 
 from topobank_rest_api.authorization.permissions import (
@@ -59,13 +59,12 @@ class SurfaceViewSet(UserUpdateMixin, viewsets.ModelViewSet):
     def _notify(self, instance, verb):
         user = self.request.user
         other_users = instance.permissions.user_permissions.filter(~Q(user__id=user.id))
-        for u in other_users:
-            notify.send(
-                sender=user,
-                verb=verb,
-                recipient=u.user,
-                description=f"User '{user.name}' {verb}d digital surface twin '{instance.name}'.",
-            )
+        notify(
+            [u.user for u in other_users.select_related("user")],
+            "dataset",
+            f"User '{user.name}' {verb}d digital surface twin '{instance.name}'.",
+            actor=user,
+        )
 
     def get_queryset(self):
         if self.action == "measurement_order":
