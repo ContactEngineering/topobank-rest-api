@@ -416,8 +416,8 @@ def test_upload_topography_txt(
             "nm",
             "",
             "",
-            400,  # value missing
-        ),  # no value! -> also empty
+            200,
+        ),  # no value! -> not set
         (Topography.INSTRUMENT_TYPE_CONTACT_BASED, "", "", 1.0, "mm", 200),
         (
             Topography.INSTRUMENT_TYPE_CONTACT_BASED,
@@ -425,8 +425,8 @@ def test_upload_topography_txt(
             "",
             "",
             "mm",
-            400,  # value missing
-        ),  # no value! -> also empty
+            200,
+        ),  # no value! -> not set
     ],
 )
 @pytest.mark.django_db
