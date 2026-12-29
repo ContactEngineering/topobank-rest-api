@@ -1123,7 +1123,11 @@ def test_topography_detail(
 
 @pytest.mark.django_db
 def test_delete_topography(
-    api_client, two_topos, topo_example3, handle_usage_statistics
+    api_client,
+    two_topos,
+    topo_example3,
+    handle_usage_statistics,
+    django_capture_on_commit_callbacks,
 ):
     username = "testuser"
     password = "abcd$1234"
@@ -1159,7 +1163,9 @@ def test_delete_topography(
 
     assert api_client.login(username=username, password=password)
 
-    api_client.delete(reverse("manager:topography-api-detail", kwargs=dict(pk=pk)))
+    # The files are deleted once the deletion of the topography is committed
+    with django_capture_on_commit_callbacks(execute=True):
+        api_client.delete(reverse("manager:topography-api-detail", kwargs=dict(pk=pk)))
 
     # We delete a topography; permission sets are only removed when the surface is
     # removed

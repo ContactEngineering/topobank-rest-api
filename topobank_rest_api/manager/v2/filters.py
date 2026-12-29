@@ -19,7 +19,7 @@ rows while preserving the original queryset's structure.
 The problem with filtering directly on the queryset:
 If you did:
 ```
-    return queryset.filter(surface__tags__path__iexact=path)
+    return queryset.filter(surface__tags__name__iexact=value)
 ```
 Django creates a JOIN between Topography → Surface → Tags.
 If a surface has multiple tags, or if the relationship causes
@@ -37,7 +37,7 @@ with annotations/ordering that has downsides:
 Why the subquery pattern works better:
 ```
     matching_ids = Topography.objects.filter(
-        surface__tags__path__iexact=path
+        surface__tags__name__iexact=value
     ).values_list('id', flat=True).distinct()
 
     return queryset.filter(id__in=Subquery(matching_ids))
@@ -56,6 +56,15 @@ ordering, or other modifications. Filtering directly with a JOIN
 could duplicate rows or break those modifications. The subquery
 pattern safely narrows the results by ID without affecting the
 queryset's structure.
+
+Note on what the tag filters match:
+--------------------------------------------
+They match the name of a tag, not its `path`. The path is built from
+slugs, which drop every character but ASCII letters, digits, "-" and
+"_", are cut at 50 characters and are not unique at the top level:
+"C++", "C#" and "C" all have the path "c", and "50 µm" has "50-m".
+Matching on the path found nothing for such tags, and the datasets of
+other tags for "C".
 """
 
 
@@ -97,7 +106,7 @@ class TopographyViewFilterSet(FilterSet):
 
     def filter_tag_iexact(self, queryset, name, value):
         """
-        Filter by exact Tag path (case-insensitive) and all child tags.
+        Filter by exact Tag name (case-insensitive).
 
         Note:
         -----
@@ -105,30 +114,24 @@ class TopographyViewFilterSet(FilterSet):
         child of the exact Tag. Topographies that belong to a Surface in a
         child tag are NOT included.
         """
-        # Tag path replaces spaces with hyphens
-        path = value.replace(" ", "-")
-
         # Refer to the docstring at the top of this file for explanation
         matching_ids = Topography.objects.filter(
-            surface__tags__path__iexact=path
+            surface__tags__name__iexact=value
         ).values_list('id', flat=True).distinct()
         return queryset.filter(id__in=Subquery(matching_ids))
 
     def filter_tag_istartswith(self, queryset, name, value):
         """
-        Filter by Tag path starting with substring (case-insensitive).
+        Filter by Tag name starting with substring (case-insensitive).
 
         Note:
         -----
         This filter will return Topographies whos Surface is a child of
         any Tag/ child of the Tag that starts with the given substring.
         """
-        # Tag path replaces spaces with hyphens
-        path = value.replace(" ", "-")
-
         # Refer to the docstring at the top of this file for explanation
         matching_ids = Topography.objects.filter(
-            surface__tags__path__istartswith=path
+            surface__tags__name__istartswith=value
         ).values_list('id', flat=True).distinct()
         return queryset.filter(id__in=Subquery(matching_ids))
 
@@ -216,50 +219,41 @@ class SurfaceViewFilterSet(FilterSet):
 
     def filter_tag_iexact(self, queryset, name, value):
         """
-        Filter by exact Tag path (case-insensitive) and all child Tags.
+        Filter by exact Tag name (case-insensitive).
 
         Note:
         -----
         This filter will only return the Surfaces directly under this
         exact Tag. Surfaces under a child Tag are NOT included.
         """
-        # Tag path replaces spaces with hyphens
-        path = value.replace(" ", "-")
-
         # Refer to the docstring at the top of this file for explanation
         matching_ids = Surface.objects.filter(
-            tags__path__iexact=path
+            tags__name__iexact=value
         ).values_list('id', flat=True).distinct()
         return queryset.filter(id__in=Subquery(matching_ids))
 
     def filter_tag_istartswith(self, queryset, name, value):
         """
-        Filter by Tag path starting with substring (case-insensitive).
+        Filter by Tag name starting with substring (case-insensitive).
 
         Note:
         -----
         This filter will return Surfaces under any Tag/ child of the Tag
         that starts with the given substring.
         """
-        # Tag path replaces spaces with hyphens
-        path = value.replace(" ", "-")
-
         # Refer to the docstring at the top of this file for explanation
         matching_ids = Surface.objects.filter(
-            tags__path__istartswith=path
+            tags__name__istartswith=value
         ).values_list('id', flat=True).distinct()
         return queryset.filter(id__in=Subquery(matching_ids))
 
     def filter_tag_contains(self, queryset, name, value):
         """
-        Filter by Tag path containing substring (case-insensitive).
+        Filter by Tag name containing substring (case-insensitive).
         """
-        # Tag path replaces spaces with hyphens
-        path = value.replace(" ", "-")
-
         # Refer to the docstring at the top of this file for explanation
         matching_ids = Surface.objects.filter(
-            tags__path__icontains=path
+            tags__name__icontains=value
         ).values_list('id', flat=True).distinct()
         return queryset.filter(id__in=Subquery(matching_ids))
 

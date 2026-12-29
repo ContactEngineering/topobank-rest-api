@@ -67,7 +67,10 @@ def test_upload_file(api_client, user_alice, user_bob):
     manifest = Manifest.objects.get(id=manifest.id)
     assert manifest.file
     assert manifest.filename == name
-    assert manifest.file.name == file_storage_path(manifest, name)
+    # Every file is stored in a folder of its own below the path of the manifest
+    stored, path = Path(manifest.file.name), Path(file_storage_path(manifest, name))
+    assert stored.name == path.name
+    assert stored.parent.parent == path.parent
 
 
 @pytest.mark.django_db
