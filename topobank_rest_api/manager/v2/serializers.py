@@ -1,8 +1,8 @@
 import pydantic
+from django_tagulous.contrib.drf import TagRelatedManagerField
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework.reverse import reverse
-from tagulous.contrib.drf import TagRelatedManagerField
 from topobank.authorization.models import EDIT
 from topobank.files.models import Manifest
 from topobank.manager.models import Surface, Topography
