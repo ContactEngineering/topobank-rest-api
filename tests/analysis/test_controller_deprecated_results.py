@@ -3,24 +3,34 @@ The controller treats results computed before a measurement changed as missing,
 and recomputes them with the parameters chosen for them (#1265 and the review
 of #1428 in topobank).
 
-Changing e.g. the instrument parameters of a measurement refreshes its cache,
-which marks every related WorkflowResult as deprecated. The controller then
-counts the subject as missing and recomputes it with the parameters of the
-deprecated result, not with the defaults of the workflow.
+Changing e.g. the instrument parameters of a measurement increments its data
+version and its dataset's, which outdates every related WorkflowResult: they
+were computed for another version (topobank#1469). The controller then counts
+the subject as missing and recomputes it with the parameters of the outdated
+result, not with the defaults of the workflow.
 """
 
 import pytest
+from django.db.models import F
 from django.utils import timezone
 from topobank.analysis.models import WorkflowResult
-from topobank.manager.models import Topography, post_refresh_cache
+from topobank.manager.models import Surface, Topography
 from topobank.testing.factories import SurfaceFactory, Topography2DFactory
 
 from topobank_rest_api.analysis.v1.controller import AnalysisController
 
 
 def _measurement_changed(topography):
-    """What Topography.refresh_cache announces once the cache is renewed."""
-    post_refresh_cache.send(sender=Topography, instance=topography)
+    """What an edit of the measurement, or a run that finds its data changed,
+    does: a new data version of the measurement and of its dataset."""
+    Topography.objects.filter(pk=topography.pk).update(
+        data_version=F("data_version") + 1, data_changed_at=timezone.now()
+    )
+    Surface.bump_data_version(topography.surface_id)
+
+
+def _current(**kwargs):
+    return WorkflowResult.objects.filter(WorkflowResult.current_q(), **kwargs)
 
 
 @pytest.fixture
@@ -85,9 +95,7 @@ def test_invalidated_result_is_recomputed_with_its_parameters(
     assert controller.unique_kwargs == chosen
     controller.trigger_missing_analyses()
 
-    recomputed = WorkflowResult.objects.filter(
-        subject_topography=topography, deprecation_time__isnull=True
-    ).get()
+    recomputed = _current(subject_topography=topography).get()
     assert recomputed.kwargs == chosen
 
 
@@ -120,9 +128,7 @@ def test_invalidated_results_keep_parameters_that_differ_between_subjects(
     assert controller.unique_kwargs == {"b": "bar"}
     controller.trigger_missing_analyses()
 
-    recomputed = WorkflowResult.objects.filter(
-        subject_topography=topo1, deprecation_time__isnull=True
-    ).get()
+    recomputed = _current(subject_topography=topo1).get()
     assert recomputed.kwargs == chosen[topo1]
 
 
@@ -149,9 +155,7 @@ def test_controller_kwargs_override_parameters_of_invalidated_result(
     )
     controller.trigger_missing_analyses()
 
-    recomputed = WorkflowResult.objects.filter(
-        subject_topography=topography, deprecation_time__isnull=True
-    ).get()
+    recomputed = _current(subject_topography=topography).get()
     assert recomputed.kwargs == requested
 
 
@@ -182,8 +186,8 @@ def test_parameters_come_from_newest_submission_not_from_never_run_result(
         test_workflow, user_alice, topography, {"a": 5, "b": "bar"},
         submitted=earlier, started=None, state=WorkflowResult.NOTRUN,
     )
-    old.deprecation_time = later
-    old.save(update_fields=["deprecation_time"])
+    # Computed for a version of the data before the current one
+    WorkflowResult.objects.filter(pk=old.pk).update(subject_data_version=0)
     _result(
         test_workflow, user_alice, topography, {"a": 7, "b": "bar"},
         submitted=later, started=later, state=WorkflowResult.SUCCESS,
@@ -218,7 +222,5 @@ def test_invalidated_subject_is_recomputed_with_newest_parameters(
     )
     controller.trigger_missing_analyses()
 
-    recomputed = WorkflowResult.objects.filter(
-        subject_topography=topography, deprecation_time__isnull=True
-    ).get()
+    recomputed = _current(subject_topography=topography).get()
     assert recomputed.kwargs == {"a": 7, "b": "bar"}

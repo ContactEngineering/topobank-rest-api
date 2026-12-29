@@ -391,7 +391,7 @@ def test_upload_topography_txt(
 
 @pytest.mark.parametrize("input_filename", filelist)
 @pytest.mark.parametrize(
-    "instrument_type,resolution_value,resolution_unit,tip_radius_value,tip_radius_unit",
+    "instrument_type,resolution_value,resolution_unit,tip_radius_value,tip_radius_unit,response_code",
     [
         (
             Topography.INSTRUMENT_TYPE_UNDEFINED,
@@ -399,6 +399,7 @@ def test_upload_topography_txt(
             "",
             "",
             "",
+            200,
         ),  # empty instrument params
         (
             Topography.INSTRUMENT_TYPE_UNDEFINED,
@@ -406,23 +407,26 @@ def test_upload_topography_txt(
             "km",
             2.0,
             "nm",
+            200,
         ),  # also empty params
-        (Topography.INSTRUMENT_TYPE_MICROSCOPE_BASED, 10.0, "nm", "", ""),
+        (Topography.INSTRUMENT_TYPE_MICROSCOPE_BASED, 10.0, "nm", "", "", 200),
         (
             Topography.INSTRUMENT_TYPE_MICROSCOPE_BASED,
             "",
             "nm",
             "",
             "",
-        ),  # no value! -> also empty
-        (Topography.INSTRUMENT_TYPE_CONTACT_BASED, "", "", 1.0, "mm"),
+            200,
+        ),  # no value! -> not set
+        (Topography.INSTRUMENT_TYPE_CONTACT_BASED, "", "", 1.0, "mm", 200),
         (
             Topography.INSTRUMENT_TYPE_CONTACT_BASED,
             "",
             "",
             "",
             "mm",
-        ),  # no value! -> also empty
+            200,
+        ),  # no value! -> not set
     ],
 )
 @pytest.mark.django_db
@@ -437,6 +441,7 @@ def test_upload_topography_instrument_parameters(
     resolution_unit,
     tip_radius_value,
     tip_radius_unit,
+    response_code,
     handle_usage_statistics,
 ):
     settings.CELERY_TASK_ALWAYS_EAGER = True
@@ -509,7 +514,15 @@ def test_upload_topography_instrument_parameters(
             reverse("manager:topography-api-detail", kwargs=dict(pk=id)),
             data,
         )
-        assert response.status_code == 200, response.content
+        assert response.status_code == response_code, response.content
+        if response_code == 400:
+            # Try again, but without instrument parameters
+            del data["instrument_parameters"]
+            response = api_client.patch(
+                reverse("manager:topography-api-detail", kwargs=dict(pk=id)),
+                data,
+            )
+            assert response.status_code == 200, response.content
         assert response.data["task_state"] == "pe"  # This is always pending
 
     # Get metadata
@@ -531,38 +544,39 @@ def test_upload_topography_instrument_parameters(
     assert t.description == description
     assert input_file_path.stem in t.datafile.filename
     assert t.instrument_type == instrument_type
-    expected_instrument_parameters = {}
-    clean_instrument_parameters = {}
-    if instrument_type == Topography.INSTRUMENT_TYPE_MICROSCOPE_BASED:
-        expected_instrument_parameters = {
-            "resolution": {"unit": resolution_unit, "value": resolution_value}
-        }
-        if resolution_value != "":
-            clean_instrument_parameters = expected_instrument_parameters
-    elif instrument_type == Topography.INSTRUMENT_TYPE_CONTACT_BASED:
-        expected_instrument_parameters = {
-            "tip_radius": {"unit": tip_radius_unit, "value": tip_radius_value}
-        }
-        if tip_radius_value != "":
-            clean_instrument_parameters = expected_instrument_parameters
+    if response_code == 200:
+        expected_instrument_parameters = {}
+        clean_instrument_parameters = {}
+        if instrument_type == Topography.INSTRUMENT_TYPE_MICROSCOPE_BASED:
+            expected_instrument_parameters = {
+                "resolution": {"unit": resolution_unit, "value": resolution_value}
+            }
+            if resolution_value != "":
+                clean_instrument_parameters = expected_instrument_parameters
+        elif instrument_type == Topography.INSTRUMENT_TYPE_CONTACT_BASED:
+            expected_instrument_parameters = {
+                "tip_radius": {"unit": tip_radius_unit, "value": tip_radius_value}
+            }
+            if tip_radius_value != "":
+                clean_instrument_parameters = expected_instrument_parameters
 
-    assert t.instrument_parameters == expected_instrument_parameters
+        assert t.instrument_parameters == expected_instrument_parameters
 
-    #
-    # Also check some properties of the SurfaceTopography.Topography
-    #
-    st_topo = t.read(allow_squeezed=False)
-    assert st_topo.info["instrument"] == {
-        "name": instrument_name,
-        "parameters": clean_instrument_parameters,
-    }
-    if "parameters" in t.instrument_info["instrument"]:
-        assert (
-            t.instrument_info["instrument"]["parameters"]
-            == clean_instrument_parameters
-        )
-    else:
-        assert clean_instrument_parameters == {}
+        #
+        # Also check some properties of the SurfaceTopography.Topography
+        #
+        st_topo = t.read(allow_squeezed=False)
+        assert st_topo.info["instrument"] == {
+            "name": instrument_name,
+            "parameters": clean_instrument_parameters,
+        }
+        if "parameters" in t.instrument_info["instrument"]:
+            assert (
+                t.instrument_info["instrument"]["parameters"]
+                == clean_instrument_parameters
+            )
+        else:
+            assert clean_instrument_parameters == {}
 
 
 @pytest.mark.parametrize(
