@@ -1,5 +1,3 @@
-import math
-
 from django.db import transaction
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -37,16 +35,26 @@ class PropertiesField(serializers.Field):
     def to_representation(self, value):
         ret = {}
         for prop in value.all():
-            if prop.is_numerical and not math.isfinite(prop.value):
-                # NaN or an infinity, stored before topobank refused them. JSON
-                # has no such number, and rendering the response would fail
-                continue
             ret[prop.name] = {"value": prop.value}
             if prop.unit is not None:
                 ret[prop.name]["unit"] = str(prop.unit)
         return ret
 
     def to_internal_value(self, data: dict[str, dict[str, str]]):
+        # Checked as a whole before anything is replaced
+        if not isinstance(data, dict):
+            raise serializers.ValidationError(
+                "Properties must be an object that maps names to values."
+            )
+        for name, entry in data.items():
+            if not isinstance(entry, dict):
+                raise serializers.ValidationError(
+                    {name: "A property must be an object with a value."}
+                )
+            if not isinstance(entry.get("value"), (str, int, float)):
+                raise serializers.ValidationError(
+                    {name: "The value of a property must be a number or text."}
+                )
         surface = self.root.instance
         with (
             transaction.atomic()
