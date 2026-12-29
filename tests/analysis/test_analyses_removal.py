@@ -130,14 +130,11 @@ def test_analysis_removal_on_topography_change(
     else:
         assert len(callbacks) == 0
 
-    # Check that the analysis has been deprecated
+    # Check that the analysis is out of date: computed for a version of the
+    # data that is no longer the measurement's
     if response_code == 200:
-        assert (
-            WorkflowResult.objects.filter(
-                subject_topography=topo, deprecation_time__isnull=False
-            ).count()
-            == 1
-        )
+        (analysis,) = WorkflowResult.objects.filter(subject_topography=topo)
+        assert analysis.is_outdated
 
 
 @pytest.mark.django_db
