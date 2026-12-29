@@ -1,10 +1,10 @@
 import logging
 
 import pydantic
+from django_tagulous.contrib.drf import TagRelatedManagerField
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework.reverse import reverse
-from tagulous.contrib.drf import TagRelatedManagerField
 from topobank.manager.models import Surface, Tag, Topography
 from topobank.manager.utils import to_natural_length_unit
 

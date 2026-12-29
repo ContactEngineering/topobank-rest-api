@@ -24,7 +24,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "storages",
     "notifications",
-    "tagulous",
+    "django_tagulous",
     "termsandconditions",
     "django_celery_results",
     "topobank.testing.mock_auth.users.apps.UsersAppConfig",
@@ -190,10 +190,10 @@ TRACKED_DEPENDENCIES = [
 ]
 
 SERIALIZATION_MODULES = {
-    "xml": "tagulous.serializers.xml_serializer",
-    "json": "tagulous.serializers.json",
-    "python": "tagulous.serializers.python",
-    "yaml": "tagulous.serializers.pyyaml",
+    "xml": "django_tagulous.serializers.xml_serializer",
+    "json": "django_tagulous.serializers.json",
+    "python": "django_tagulous.serializers.python",
+    "yaml": "django_tagulous.serializers.pyyaml",
 }
 
 DJANGO_NOTIFICATIONS_CONFIG = {"USE_JSONFIELD": True}
