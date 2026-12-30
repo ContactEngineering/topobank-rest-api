@@ -21,6 +21,21 @@ Style, in short (keep to it so entries stay uniform):
 
 <!-- towncrier release notes start -->
 
+v1.5.0 (30Dec26)
+----------------
+
+- ENH: Lists the unread notifications of a user and marks them as read
+- ENH: Analyses count as missing once the data of their measurement or dataset
+  has a newer version than they were computed for (topobank#1469)
+- BUG: A property without a value, or with one that is neither a number nor
+  text, is refused instead of causing a server error
+- BUG: Filtering by a tag such as "C++" or "50 µm" found nothing, and filtering
+  by "C" also returned datasets tagged "C++"
+- MAINT: Notifications no longer depend directly on an unmaintained package; all
+  users with access to a deleted dataset are notified in one step
+- TST: The analysis-removal test checks that an edited measurement's analysis is
+  out of date by its data version (topobank#1469)
+
 v1.4.1 (28Dec26)
 ----------------
 
