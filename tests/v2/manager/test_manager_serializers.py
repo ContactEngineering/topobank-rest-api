@@ -1,6 +1,7 @@
 """Tests for topobank.manager.v2 serializers."""
 
 import pytest
+from django.urls import reverse
 from topobank.manager.models import Manifest
 from topobank.manager.zip_model import ZipContainer
 from topobank.testing.factories import (
@@ -559,6 +560,39 @@ def test_surface_v2_serializer_properties_field(api_rf, user_alice):
 
     assert "key2" in data["properties"]
     assert data["properties"]["key2"]["value"] == 123
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "properties, message",
+    [
+        ({"p": {"value": None, "unit": "m"}}, "must be a number or text"),
+        ({"p": {"value": None}}, "must be a number or text"),
+        ({"p": {"value": [1.0], "unit": "m"}}, "must be a number or text"),
+        ({"p": {"unit": "m"}}, "must be a number or text"),
+        ({"p": 1.0}, "must be an object"),
+        ([{"name": "p", "value": 1.0}], "must be an object"),
+    ],
+)
+@pytest.mark.parametrize("basename", ["surface-v2", "surface-api"])
+def test_malformed_properties_are_refused(
+    client, user_alice, basename, properties, message
+):
+    # Each of these raised an exception, and with it an internal server error
+    surface = SurfaceFactory(created_by=user_alice)
+    PropertyFactory.create(name="kept", value=1.5, unit="m", surface=surface)
+    client.force_login(user_alice)
+
+    response = client.patch(
+        reverse(f"manager:{basename}-detail", kwargs={"pk": surface.pk}),
+        data={"properties": properties},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400
+    assert message in str(response.json()["properties"])
+    # Nothing was replaced
+    assert [p.name for p in surface.properties.all()] == ["kept"]
 
 
 @pytest.mark.django_db
