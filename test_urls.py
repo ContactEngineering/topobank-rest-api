@@ -9,6 +9,7 @@ urlpatterns = [
     path("manager/", include("topobank_rest_api.manager.urls", namespace="manager")),
     path("analysis/", include("topobank_rest_api.analysis.urls", namespace="analysis")),
     path("staff/", include("topobank_rest_api.staff.urls", namespace="staff")),
+    path("inbox/notifications/", include("topobank_rest_api.notifications.urls", namespace="notifications")),
     # API entry points
     path("api/", entry_points, name="entry-points"),
 ]
