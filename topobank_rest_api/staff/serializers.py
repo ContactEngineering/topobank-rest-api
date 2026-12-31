@@ -77,32 +77,36 @@ class StaffUserSerializer(serializers.ModelSerializer):
             return None
 
 
-class StaffTaskSerializer(serializers.ModelSerializer):
-    """One row of the staff task dashboard."""
+def _user_summary(user) -> dict:
+    if user is None:
+        return None
+    username = user.get_username()
+    # `name` is not a reliable label. It is a plain non-blank-validated
+    # CharField, and the production user model fills it from first/last
+    # name, which yields a whitespace-only string for accounts that have
+    # neither (the anonymous user, for one). Fall back to the username so
+    # that clients never receive an empty label, which renders as "this
+    # task has no user".
+    name = (getattr(user, "name", "") or "").strip()
+    return {"id": user.id, "name": name or username, "username": username}
 
-    class Meta:
-        model = WorkflowResult
-        fields = [
-            "id",
-            "name",
-            "workflow_name",
-            "task_state",
-            "task_state_display",
-            "is_running",
-            "subject",
-            "created_by",
-            "queue",
-            "task_id",
-            "task_submission_time",
-            "task_start_time",
-            "task_end_time",
-            "duration",
-            "task_memory",
-            "task_error",
-            "created_at",
-        ]
-        read_only_fields = fields
 
+class StaffTaskSerializer(serializers.Serializer):
+    """
+    One row of the staff task dashboard.
+
+    The tasks are of several kinds (`queries.TASK_KINDS`), each a model of
+    its own. This class holds what they share, through `TaskStateModel`; a
+    subclass per kind says what the task is called, what it works on, whose
+    it is and on which queue it runs. Keys are unique within a kind only:
+    `kind` and `id` together identify a row.
+    """
+
+    kind = serializers.SerializerMethodField()
+    id = serializers.IntegerField(read_only=True)
+    label = serializers.SerializerMethodField()
+    name = serializers.SerializerMethodField()
+    workflow_name = serializers.SerializerMethodField()
     # Read the stored state rather than TaskStateModel.get_task_state(), which
     # would query the Celery result backend once per row.
     task_state = serializers.CharField(read_only=True)
@@ -111,15 +115,37 @@ class StaffTaskSerializer(serializers.ModelSerializer):
     subject = serializers.SerializerMethodField()
     created_by = serializers.SerializerMethodField()
     queue = serializers.SerializerMethodField()
+    task_id = serializers.UUIDField(read_only=True, allow_null=True)
+    task_submission_time = serializers.DateTimeField(read_only=True, allow_null=True)
+    task_start_time = serializers.DateTimeField(read_only=True, allow_null=True)
+    task_end_time = serializers.DateTimeField(read_only=True, allow_null=True)
     duration = serializers.SerializerMethodField()
+    task_memory = serializers.IntegerField(read_only=True, allow_null=True)
     task_error = serializers.SerializerMethodField()
+    created_at = serializers.DateTimeField(read_only=True, allow_null=True)
 
-    def get_task_state_display(self, obj: WorkflowResult) -> str:
+    #: The kind this class serializes, a key of `queries.TASK_KINDS`
+    kind_name = None
+
+    def get_kind(self, obj) -> str:
+        return self.kind_name
+
+    def get_label(self, obj) -> str:
+        """What the task does, for the reader of the list."""
+        return queries.TASK_KINDS[self.kind_name].label
+
+    def get_name(self, obj) -> str:
+        return None
+
+    def get_workflow_name(self, obj) -> str:
+        return None
+
+    def get_task_state_display(self, obj) -> str:
         return dict(TaskStateModel.TASK_STATE_CHOICES).get(
             obj.task_state, obj.task_state
         )
 
-    def get_is_running(self, obj: WorkflowResult) -> bool:
+    def get_is_running(self, obj) -> bool:
         return obj.task_state == TaskStateModel.STARTED
 
     @extend_schema_field(
@@ -134,6 +160,60 @@ class StaffTaskSerializer(serializers.ModelSerializer):
             },
         }
     )
+    def get_subject(self, obj) -> dict:
+        return None
+
+    def get_user(self, obj):
+        """The user whose task this is, or `None`."""
+        return None
+
+    @extend_schema_field(
+        {
+            "type": "object",
+            "nullable": True,
+            "properties": {
+                "id": {"type": "integer"},
+                "name": {"type": "string"},
+                "username": {"type": "string"},
+            },
+        }
+    )
+    def get_created_by(self, obj) -> dict:
+        return _user_summary(self.get_user(obj))
+
+    def get_queue(self, obj) -> str:
+        return obj.celery_queue
+
+    def get_duration(self, obj) -> float:
+        if obj.task_start_time is None:
+            return None
+        if obj.task_end_time is not None:
+            return (obj.task_end_time - obj.task_start_time).total_seconds()
+        if obj.task_state == TaskStateModel.STARTED:
+            # Still running: report elapsed time so the dashboard can show a
+            # task that has been going for an hour as such.
+            return (timezone.now() - obj.task_start_time).total_seconds()
+        return None
+
+    def get_task_error(self, obj) -> str:
+        error = obj.task_error or ""
+        if len(error) > MAX_ERROR_LENGTH:
+            return error[:MAX_ERROR_LENGTH] + "…"
+        return error
+
+
+class AnalysisTaskSerializer(StaffTaskSerializer):
+    kind_name = "analysis"
+
+    def get_label(self, obj: WorkflowResult) -> str:
+        return obj.workflow_name
+
+    def get_name(self, obj: WorkflowResult) -> str:
+        return obj.name
+
+    def get_workflow_name(self, obj: WorkflowResult) -> str:
+        return obj.workflow_name
+
     def get_subject(self, obj: WorkflowResult) -> dict:
         if obj.subject_topography_id is not None:
             topography = obj.subject_topography
@@ -175,30 +255,8 @@ class StaffTaskSerializer(serializers.ModelSerializer):
             }
         return None
 
-    @extend_schema_field(
-        {
-            "type": "object",
-            "nullable": True,
-            "properties": {
-                "id": {"type": "integer"},
-                "name": {"type": "string"},
-                "username": {"type": "string"},
-            },
-        }
-    )
-    def get_created_by(self, obj: WorkflowResult) -> dict:
-        user = obj.created_by
-        if user is None:
-            return None
-        username = user.get_username()
-        # `name` is not a reliable label. It is a plain non-blank-validated
-        # CharField, and the production user model fills it from first/last
-        # name, which yields a whitespace-only string for accounts that have
-        # neither (the anonymous user, for one). Fall back to the username so
-        # that clients never receive an empty label, which renders as "this
-        # task has no user".
-        name = (getattr(user, "name", "") or "").strip()
-        return {"id": user.id, "name": name or username, "username": username}
+    def get_user(self, obj: WorkflowResult):
+        return obj.created_by
 
     def get_queue(self, obj: WorkflowResult) -> str:
         try:
@@ -210,22 +268,51 @@ class StaffTaskSerializer(serializers.ModelSerializer):
             # still be listed.
             return None
 
-    def get_duration(self, obj: WorkflowResult) -> float:
-        if obj.task_start_time is None:
-            return None
-        if obj.task_end_time is not None:
-            return (obj.task_end_time - obj.task_start_time).total_seconds()
-        if obj.task_state == TaskStateModel.STARTED:
-            # Still running: report elapsed time so the dashboard can show a
-            # task that has been going for an hour as such.
-            return (timezone.now() - obj.task_start_time).total_seconds()
-        return None
 
-    def get_task_error(self, obj: WorkflowResult) -> str:
-        error = obj.task_error or ""
-        if len(error) > MAX_ERROR_LENGTH:
-            return error[:MAX_ERROR_LENGTH] + "…"
-        return error
+class MeasurementTaskSerializer(StaffTaskSerializer):
+    kind_name = "measurement"
+
+    def get_subject(self, obj) -> dict:
+        return {
+            "type": "measurement",
+            "id": obj.id,
+            "name": obj.name,
+            "surface_id": obj.surface_id,
+            "count": 1,
+        }
+
+    def get_user(self, obj):
+        return obj.created_by
+
+
+class DownloadTaskSerializer(StaffTaskSerializer):
+    """A ZIP container, which belongs to the one user of its permission set."""
+
+    def get_user(self, obj):
+        if obj.permissions is None:
+            return None
+        # Prefetched by the dashboard query, hence `all()` and not `first()`
+        user_permissions = list(obj.permissions.user_permissions.all())
+        return user_permissions[0].user if user_permissions else None
+
+
+class DatasetDownloadTaskSerializer(DownloadTaskSerializer):
+    kind_name = "dataset-download"
+
+
+class ResultDownloadTaskSerializer(DownloadTaskSerializer):
+    kind_name = "result-download"
+
+
+TASK_SERIALIZERS = {
+    serializer.kind_name: serializer
+    for serializer in (
+        AnalysisTaskSerializer,
+        MeasurementTaskSerializer,
+        DatasetDownloadTaskSerializer,
+        ResultDownloadTaskSerializer,
+    )
+}
 
 
 class WorkerSerializer(serializers.Serializer):
