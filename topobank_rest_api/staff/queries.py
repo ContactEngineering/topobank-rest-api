@@ -519,7 +519,8 @@ def task_dashboard_rows(
             continue
         if workflow_name and kind.name != AnalysisTasks.name:
             continue
-        if created_by and kind.user_field is None:
+        # `None` is no filter; user 0 is one, though no user has that id
+        if created_by is not None and kind.user_field is None:
             continue
         queryset = kind.queryset()
         if states:
@@ -528,7 +529,7 @@ def task_dashboard_rows(
             queryset = kind.filter_queues(queryset, queues)
         if workflow_name:
             queryset = queryset.filter(workflow_name=workflow_name)
-        if created_by:
+        if created_by is not None:
             queryset = queryset.filter(**{f"{kind.user_field}_id": created_by})
         if search:
             queryset = _search(kind, queryset, search)

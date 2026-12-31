@@ -214,6 +214,9 @@ def test_created_by_filter(api_client, user_staff, user_alice, analyses):
     assert api_client.get(url, {"created_by": user_alice.id}).data["count"] == 8
     assert api_client.get(url, {"created_by": user_staff.id}).data["count"] == 0
     assert api_client.get(url, {"created_by": "alice"}).status_code == 400
+    # No user has the id 0, which is a filter all the same
+    assert api_client.get(url, {"created_by": 0}).data["count"] == 0
+    assert api_client.get(url, {"created_by": ""}).data["count"] == 8
     # Digits that are no number
     assert api_client.get(url, {"created_by": "\u00b2"}).status_code == 400
     assert api_client.get(url, {"created_by": "\u2460"}).status_code == 400

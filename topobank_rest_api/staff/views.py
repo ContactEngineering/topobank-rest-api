@@ -133,8 +133,8 @@ class StaffTaskView(viewsets.GenericViewSet):
 
     def get_queryset(self):
         params = self.request.query_params
-        created_by = params.get("created_by")
-        if created_by:
+        created_by = params.get("created_by") or None
+        if created_by is not None:
             # Not `isdigit`, which takes digits such as "²" that are no number
             try:
                 created_by = int(created_by)
