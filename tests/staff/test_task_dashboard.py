@@ -214,6 +214,9 @@ def test_created_by_filter(api_client, user_staff, user_alice, analyses):
     assert api_client.get(url, {"created_by": user_alice.id}).data["count"] == 8
     assert api_client.get(url, {"created_by": user_staff.id}).data["count"] == 0
     assert api_client.get(url, {"created_by": "alice"}).status_code == 400
+    # Digits that are no number
+    assert api_client.get(url, {"created_by": "\u00b2"}).status_code == 400
+    assert api_client.get(url, {"created_by": "\u2460"}).status_code == 400
 
 
 @pytest.mark.django_db
@@ -231,6 +234,11 @@ def test_search(api_client, user_staff, user_alice, analyses):
     response = api_client.get(url, {"search": "went wrong"})
     assert response.data["count"] == 1
     assert response.data["results"][0]["id"] == analyses["failed"].id
+
+    # A quoted phrase, and terms separated by a comma, as DRF's search
+    assert api_client.get(url, {"search": '"went wrong"'}).data["count"] == 1
+    assert api_client.get(url, {"search": "went,wrong"}).data["count"] == 1
+    assert api_client.get(url, {"search": '"wrong went"'}).data["count"] == 0
 
     # By subject name
     name = analyses["running"].subject_topography.name
@@ -330,7 +338,7 @@ def all_kinds(analyses, user_alice):
     return {
         **analyses,
         "measurement": measurement,
-        "dataset-download": downloads[0],
+        "dataset-zip": downloads[0],
         "result-download": downloads[1],
     }
 
@@ -353,7 +361,7 @@ def test_every_busy_slot_has_a_row(api_client, user_staff, all_kinds):
     assert {kind for kind, _ in keys} == {
         "analysis",
         "measurement",
-        "dataset-download",
+        "dataset-zip",
         "result-download",
     }
     # A key is unique within its kind only; the two identify a row
@@ -385,7 +393,7 @@ def test_measurement_row(api_client, user_staff, user_alice, all_kinds):
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     "kind,queue,state",
-    [("dataset-download", "manager", "pe"), ("result-download", "analysis", "fa")],
+    [("dataset-zip", "manager", "pe"), ("result-download", "analysis", "fa")],
 )
 def test_download_row(api_client, user_staff, user_alice, all_kinds, kind, queue, state):
     api_client.force_authenticate(user_staff)
@@ -408,7 +416,7 @@ def test_queue_filter(api_client, user_staff, all_kinds):
         return {kind for kind, _ in _keys(api_client.get(url, params))}
 
     assert kinds(queue="analysis") == {"analysis", "result-download"}
-    assert kinds(queue="manager") == {"measurement", "dataset-download"}
+    assert kinds(queue="manager") == {"measurement", "dataset-zip"}
     assert len(kinds(queue=["analysis", "manager"])) == 4
     assert kinds(queue="no-such-queue") == set()
     # Every row is on the queue asked for
@@ -435,6 +443,9 @@ def test_queue_filter_follows_the_workflow(api_client, user_staff, analyses, moc
     )
     assert api_client.get(url, {**params, "queue": "special"}).data["count"] == 3
     assert api_client.get(url, {**params, "queue": "analysis"}).data["count"] == 1
+    # ... and its row says so, as the filter that found it does
+    (row,) = api_client.get(url, {**params, "queue": "analysis"}).data["results"]
+    assert row["queue"] == "analysis"
 
 
 @pytest.mark.django_db
@@ -496,3 +507,35 @@ def test_number_of_queries_does_not_grow_with_the_page(
         )
     with django_assert_max_num_queries(len(few)):
         assert api_client.get(url).data["count"] == 22
+
+
+@pytest.mark.django_db
+def test_dataset_upload_is_not_called_a_download(api_client, user_staff, user_alice):
+    """A dataset archive is a download being written or an upload being
+    imported; both are the same model."""
+    api_client.force_authenticate(user_staff)
+    download = _download(ZipContainer, user_alice)
+    upload = _download(ZipContainer, user_alice)
+    upload.create_empty_manifest()
+
+    response = api_client.get(reverse("staff:task-list"), {"kind": "dataset-zip"})
+    labels = {r["id"]: r["label"] for r in response.data["results"]}
+    assert labels == {
+        download.id: "Dataset download (ZIP)",
+        upload.id: "Dataset upload (ZIP)",
+    }
+    # Sorted and searched by the same label
+    response = api_client.get(
+        reverse("staff:task-list"), {"kind": "dataset-zip", "ordering": "-label"}
+    )
+    assert [r["id"] for r in response.data["results"]] == [upload.id, download.id]
+
+
+def test_schema_says_which_fields_of_a_task_can_be_null():
+    from typing import get_type_hints
+
+    from topobank_rest_api.staff.serializers import StaffTaskSerializer
+
+    for getter in ("get_name", "get_workflow_name", "get_duration"):
+        hints = get_type_hints(getattr(StaffTaskSerializer, getter))
+        assert type(None) in getattr(hints["return"], "__args__", ())

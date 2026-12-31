@@ -134,8 +134,14 @@ class StaffTaskView(viewsets.GenericViewSet):
     def get_queryset(self):
         params = self.request.query_params
         created_by = params.get("created_by")
-        if created_by and not created_by.isdigit():
-            raise ValidationError({"created_by": "Must be a user ID."})
+        if created_by:
+            # Not `isdigit`, which takes digits such as "²" that are no number
+            try:
+                created_by = int(created_by)
+            except ValueError:
+                raise ValidationError({"created_by": "Must be a user ID."})
+            if created_by < 0:
+                raise ValidationError({"created_by": "Must be a user ID."})
         return queries.task_dashboard_rows(
             kinds=[k for k in params.getlist("kind") if k in queries.TASK_KINDS],
             states=[s for s in params.getlist("state") if s in VALID_TASK_STATES],

@@ -33,6 +33,7 @@ from django.db.models import (
 )
 from django.db.models.fields.json import KeyTextTransform, KeyTransform
 from django.db.models.functions import Cast, Coalesce
+from rest_framework.filters import search_smart_split
 from topobank.manager.models import Surface, Topography
 from topobank.taskapp.models import TaskStateModel
 
@@ -413,14 +414,35 @@ class _DownloadTasks(TaskKind):
         )
 
 
-class DatasetDownloadTasks(_DownloadTasks):
-    name = "dataset-download"
+class DatasetZipTasks(_DownloadTasks):
+    """Archives of datasets: a container is a download being written or an
+    upload being imported, and its file says which (see `is_dataset_upload`)."""
+
+    name = "dataset-zip"
     label = "Dataset download (ZIP)"
+    upload_label = "Dataset upload (ZIP)"
 
     def model(self):
         from topobank.manager.zip_model import ZipContainer
 
         return ZipContainer
+
+    def label_expression(self):
+        return Case(
+            When(manifest__kind="raw", then=Value(self.upload_label)),
+            default=Value(self.label),
+            output_field=TextField(),
+        )
+
+    def hydrate(self, pks):
+        return super().hydrate(pks).select_related("manifest")
+
+
+def is_dataset_upload(container) -> bool:
+    """Whether a dataset archive was uploaded to be imported: its file is one
+    a user sent ("raw"), not one that was derived from the datasets."""
+    manifest = container.manifest
+    return manifest is not None and manifest.kind == "raw"
 
 
 class ResultDownloadTasks(_DownloadTasks):
@@ -438,7 +460,7 @@ TASK_KINDS = {
     for kind in (
         AnalysisTasks(),
         MeasurementTasks(),
-        DatasetDownloadTasks(),
+        DatasetZipTasks(),
         ResultDownloadTasks(),
     )
 }
@@ -461,7 +483,9 @@ def _search(kind: TaskKind, queryset: QuerySet, search: str) -> QuerySet:
         # `task_id` is a UUID column and takes no part in a text search. A
         # full UUID is how an operator coming from a log line searches.
         return queryset.filter(Q(task_id=task_uuid) | Q(launcher_task_id=task_uuid))
-    for term in search.split():
+    # As the search of DRF's `SearchFilter` reads it: terms are separated by
+    # whitespace or commas, and quotes keep a phrase together
+    for term in search_smart_split(search):
         matches = Q()
         for field in kind.search_fields:
             matches |= Q(**{f"{field}__icontains": term})

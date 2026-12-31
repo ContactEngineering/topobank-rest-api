@@ -1,3 +1,5 @@
+from typing import Optional
+
 from django.contrib.auth import get_user_model
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
@@ -134,10 +136,10 @@ class StaffTaskSerializer(serializers.Serializer):
         """What the task does, for the reader of the list."""
         return queries.TASK_KINDS[self.kind_name].label
 
-    def get_name(self, obj) -> str:
+    def get_name(self, obj) -> Optional[str]:
         return None
 
-    def get_workflow_name(self, obj) -> str:
+    def get_workflow_name(self, obj) -> Optional[str]:
         return None
 
     def get_task_state_display(self, obj) -> str:
@@ -184,7 +186,7 @@ class StaffTaskSerializer(serializers.Serializer):
     def get_queue(self, obj) -> str:
         return obj.celery_queue
 
-    def get_duration(self, obj) -> float:
+    def get_duration(self, obj) -> Optional[float]:
         if obj.task_start_time is None:
             return None
         if obj.task_end_time is not None:
@@ -265,8 +267,8 @@ class AnalysisTaskSerializer(StaffTaskSerializer):
             # Resolving the queue goes through the workflow registry, which
             # has nothing to offer for results of a workflow that has since
             # been unregistered (e.g. a removed plugin). Those rows should
-            # still be listed.
-            return None
+            # still be listed, on the queue the queue filter finds them on.
+            return queries.default_analysis_queue()
 
 
 class MeasurementTaskSerializer(StaffTaskSerializer):
@@ -297,7 +299,11 @@ class DownloadTaskSerializer(StaffTaskSerializer):
 
 
 class DatasetDownloadTaskSerializer(DownloadTaskSerializer):
-    kind_name = "dataset-download"
+    kind_name = "dataset-zip"
+
+    def get_label(self, obj) -> str:
+        kind = queries.TASK_KINDS[self.kind_name]
+        return kind.upload_label if queries.is_dataset_upload(obj) else kind.label
 
 
 class ResultDownloadTaskSerializer(DownloadTaskSerializer):
