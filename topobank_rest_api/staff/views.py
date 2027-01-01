@@ -142,6 +142,10 @@ class StaffTaskView(viewsets.GenericViewSet):
                 raise ValidationError({"created_by": "Must be a user ID."})
             if created_by < 0:
                 raise ValidationError({"created_by": "Must be a user ID."})
+        for name in ("search", "workflow_name"):
+            # PostgreSQL has no NUL characters in text and refuses the query
+            if "\x00" in params.get(name, ""):
+                raise ValidationError({name: "Null characters are not allowed."})
         return queries.task_dashboard_rows(
             kinds=[k for k in params.getlist("kind") if k in queries.TASK_KINDS],
             states=[s for s in params.getlist("state") if s in VALID_TASK_STATES],

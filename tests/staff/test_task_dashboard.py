@@ -223,6 +223,15 @@ def test_created_by_filter(api_client, user_staff, user_alice, analyses):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("parameter", ["search", "workflow_name"])
+def test_null_characters_are_refused(api_client, user_staff, analyses, parameter):
+    api_client.force_authenticate(user_staff)
+    response = api_client.get(reverse("staff:task-list"), {parameter: "a\x00b"})
+    assert response.status_code == 400
+    assert parameter in response.data
+
+
+@pytest.mark.django_db
 def test_search(api_client, user_staff, user_alice, analyses):
     api_client.force_authenticate(user_staff)
     url = reverse("staff:task-list")
