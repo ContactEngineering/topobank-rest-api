@@ -31,7 +31,7 @@ classifiers = [
     'Topic :: Internet :: WWW/HTTP :: Dynamic Content'
 ]
 dependencies = [
-    'djangorestframework',
+    'djangorestframework>=3.15',
     'drf-spectacular>=0.27.2',
     'django-filter',
     #'topobank',
