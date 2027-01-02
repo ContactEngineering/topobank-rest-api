@@ -9,6 +9,8 @@ annotations. In particular the user list must *not* touch
 extra queries.
 """
 
+import uuid
+
 from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.models import Permission
@@ -25,11 +27,13 @@ from django.db.models import (
     Q,
     QuerySet,
     Subquery,
+    TextField,
     Value,
     When,
 )
 from django.db.models.fields.json import KeyTextTransform, KeyTransform
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Cast, Coalesce
+from rest_framework.filters import search_smart_split
 from topobank.manager.models import Surface, Topography
 from topobank.taskapp.models import TaskStateModel
 
@@ -251,32 +255,337 @@ TASK_STATE_RANK = Case(
 )
 
 
-def task_dashboard_queryset() -> QuerySet:
+#: Columns of a task row: what the list is filtered, ordered and paginated
+#: on. The rows of a page are then looked up in the tables of their kinds.
+#: `task_kind` and `task_label` are named so as not to collide with a field of
+#: any of the models.
+TASK_ROW_COLUMNS = (
+    "task_kind",
+    "pk",
+    "state_rank",
+    "activity_time",
+    "task_state",
+    "task_label",
+    "task_submission_time",
+    "task_start_time",
+    "task_end_time",
+    "task_memory",
+    "created_at",
+)
+
+
+class TaskKind:
     """
-    Build the annotated ``WorkflowResult`` queryset backing the task
-    dashboard.
+    One kind of task on the dashboard: a model that keeps a task state.
+
+    The workers run tasks of all of these, so the dashboard lists them all;
+    otherwise a worker shows as busy with nothing in the list to account
+    for it.
+    """
+
+    #: Identifier in the API (`kind`)
+    name = None
+    #: What a task of this kind is called; `None` if each row has its own
+    label = None
+    #: Fields a text search looks at
+    search_fields = ("task_error",)
+    #: Field holding the user who owns the task, if the model has one
+    user_field = None
+
+    def model(self):
+        raise NotImplementedError
+
+    def queryset(self) -> QuerySet:
+        """All tasks of this kind, whoever owns them."""
+        return self.model().objects.all()
+
+    def label_expression(self):
+        return Value(self.label, output_field=TextField())
+
+    def filter_queues(self, queryset: QuerySet, queues) -> QuerySet:
+        """Restrict to the tasks that run on one of `queues`."""
+        return queryset if self.model().celery_queue in queues else queryset.none()
+
+    def queues(self) -> set:
+        return {self.model().celery_queue}
+
+    def hydrate(self, pks) -> QuerySet:
+        """The tasks with these keys, with all a row of the list shows."""
+        return self.queryset().filter(pk__in=pks)
+
+
+def workflow_queues() -> dict:
+    """The queue of every registered workflow, by workflow name."""
+    from topobank.analysis.models import WorkflowResult
+    from topobank.analysis.registry import get_workflow_names
+
+    queues = {}
+    for name in get_workflow_names():
+        try:
+            queues[name] = WorkflowResult(workflow_name=name).get_celery_queue()
+        except Exception:
+            # A workflow that cannot be resolved has the default queue below
+            pass
+    return queues
+
+
+def default_analysis_queue() -> str:
+    queue = settings.TOPOBANK_ANALYSIS_QUEUE
+    return getattr(settings, "CELERY_LOGICAL_QUEUE_MAP", {}).get(queue, queue)
+
+
+class AnalysisTasks(TaskKind):
+    name = "analysis"
+    search_fields = (
+        "workflow_name",
+        "name",
+        "task_error",
+        "subject_topography__name",
+        "subject_surface__name",
+        "subject_tag__name",
+        "created_by__name",
+        "created_by__username",
+    )
+    user_field = "created_by"
+
+    def model(self):
+        from topobank.analysis.models import WorkflowResult
+
+        return WorkflowResult
+
+    def label_expression(self):
+        return Cast("workflow_name", TextField())
+
+    def filter_queues(self, queryset, queues):
+        # The queue is a property of the workflow, not a column. Results of
+        # a workflow without a queue of its own, or one no longer registered,
+        # are on the default queue.
+        by_workflow = workflow_queues()
+        if default_analysis_queue() in queues:
+            elsewhere = [n for n, q in by_workflow.items() if q not in queues]
+            return queryset.exclude(workflow_name__in=elsewhere)
+        here = [n for n, q in by_workflow.items() if q in queues]
+        return queryset.filter(workflow_name__in=here)
+
+    def queues(self):
+        return {default_analysis_queue(), *workflow_queues().values()}
+
+    def hydrate(self, pks):
+        return (
+            self.queryset()
+            .filter(pk__in=pks)
+            .select_related(
+                "created_by", "subject_topography", "subject_surface", "subject_tag"
+            )
+            # Surface-set analyses carry their subjects in an M2M;
+            # prefetching keeps that at one extra query for the whole page.
+            .prefetch_related("surfaces")
+        )
+
+
+class MeasurementTasks(TaskKind):
+    name = "measurement"
+    label = "Measurement processing"
+    search_fields = (
+        "name",
+        "task_error",
+        "surface__name",
+        "created_by__name",
+        "created_by__username",
+    )
+    user_field = "created_by"
+
+    def model(self):
+        return Topography
+
+    def hydrate(self, pks):
+        return self.queryset().filter(pk__in=pks).select_related("created_by", "surface")
+
+
+class _DownloadTasks(TaskKind):
+    def hydrate(self, pks):
+        # A container has no owner field: it belongs to the one user its
+        # permission set names
+        return (
+            self.queryset()
+            .filter(pk__in=pks)
+            .select_related("permissions")
+            .prefetch_related("permissions__user_permissions__user")
+        )
+
+
+class DatasetZipTasks(_DownloadTasks):
+    """Archives of datasets: a container is a download being written or an
+    upload being imported, and its file says which (see `is_dataset_upload`)."""
+
+    name = "dataset-zip"
+    label = "Dataset download (ZIP)"
+    upload_label = "Dataset upload (ZIP)"
+
+    def model(self):
+        from topobank.manager.zip_model import ZipContainer
+
+        return ZipContainer
+
+    def label_expression(self):
+        return Case(
+            When(manifest__kind="raw", then=Value(self.upload_label)),
+            default=Value(self.label),
+            output_field=TextField(),
+        )
+
+    def hydrate(self, pks):
+        return super().hydrate(pks).select_related("manifest")
+
+
+def is_dataset_upload(container) -> bool:
+    """Whether a dataset archive was uploaded to be imported: its file is one
+    a user sent ("raw"), not one that was derived from the datasets."""
+    manifest = container.manifest
+    return manifest is not None and manifest.kind == "raw"
+
+
+class ResultDownloadTasks(_DownloadTasks):
+    name = "result-download"
+    label = "Analysis result download (ZIP)"
+
+    def model(self):
+        from topobank.analysis.zip_model import ResultZipContainer
+
+        return ResultZipContainer
+
+
+TASK_KINDS = {
+    kind.name: kind
+    for kind in (
+        AnalysisTasks(),
+        MeasurementTasks(),
+        DatasetZipTasks(),
+        ResultDownloadTasks(),
+    )
+}
+
+
+def task_queues() -> list:
+    """The queues the tasks on the dashboard run on."""
+    queues = set()
+    for kind in TASK_KINDS.values():
+        queues |= kind.queues()
+    return sorted(queues)
+
+
+def _search(kind: TaskKind, queryset: QuerySet, search: str) -> QuerySet:
+    try:
+        task_uuid = uuid.UUID(search)
+    except ValueError:
+        pass
+    else:
+        # `task_id` is a UUID column and takes no part in a text search. A
+        # full UUID is how an operator coming from a log line searches.
+        return queryset.filter(Q(task_id=task_uuid) | Q(launcher_task_id=task_uuid))
+    # As the search of DRF's `SearchFilter` reads it: terms are separated by
+    # whitespace or commas, and quotes keep a phrase together
+    for term in search_smart_split(search):
+        matches = Q()
+        for field in kind.search_fields:
+            matches |= Q(**{f"{field}__icontains": term})
+        queryset = queryset.filter(matches)
+    return queryset
+
+
+def task_dashboard_rows(
+    kinds=None,
+    states=None,
+    queues=None,
+    workflow_name=None,
+    created_by=None,
+    search=None,
+) -> QuerySet:
+    """
+    The tasks of all kinds as one list of rows (`TASK_ROW_COLUMNS`).
+
+    The kinds live in tables of their own, so this is a union: every filter
+    is applied to each kind before the rows are joined, and the result can
+    only be ordered and sliced. A filter that a kind has nothing to offer
+    for (the workflow of a download, say) leaves that kind out.
 
     ``activity_time`` collapses the three timestamps into one sortable
     column: a queued task has no start time but does have a submission time,
-    and a never-run task has neither. ``created_at`` is ``auto_now_add`` and
-    therefore never null, so the coalesced value is always defined.
+    and a never-run task has neither.
     """
-    from topobank.analysis.models import WorkflowResult
+    parts = []
+    for kind in TASK_KINDS.values():
+        if kinds and kind.name not in kinds:
+            continue
+        if workflow_name and kind.name != AnalysisTasks.name:
+            continue
+        # `None` is no filter; user 0 is one, though no user has that id
+        if created_by is not None and kind.user_field is None:
+            continue
+        queryset = kind.queryset()
+        if states:
+            queryset = queryset.filter(task_state__in=states)
+        if queues:
+            queryset = kind.filter_queues(queryset, queues)
+        if workflow_name:
+            queryset = queryset.filter(workflow_name=workflow_name)
+        if created_by is not None:
+            queryset = queryset.filter(**{f"{kind.user_field}_id": created_by})
+        if search:
+            queryset = _search(kind, queryset, search)
+        parts.append(
+            # `order_by()` drops a default ordering of the model, which a
+            # part of a union may not have
+            queryset.order_by()
+            .annotate(
+                task_kind=Value(kind.name, output_field=TextField()),
+                state_rank=TASK_STATE_RANK,
+                activity_time=Coalesce(
+                    "task_start_time", "task_submission_time", "created_at"
+                ),
+                task_label=kind.label_expression(),
+            )
+            .values(*TASK_ROW_COLUMNS)
+        )
+    if not parts:
+        from topobank.analysis.models import WorkflowResult
 
-    return (
-        WorkflowResult.objects.select_related(
-            "created_by",
-            "subject_topography",
-            "subject_surface",
-            "subject_tag",
-        )
-        # Surface-set analyses carry their subjects in an M2M; prefetching
-        # keeps that at one extra query for the whole page.
-        .prefetch_related("surfaces")
-        .annotate(
-            state_rank=TASK_STATE_RANK,
-            activity_time=Coalesce(
-                "task_start_time", "task_submission_time", "created_at"
-            ),
-        )
-    )
+        return WorkflowResult.objects.none().values("pk")
+    if len(parts) == 1:
+        return parts[0]
+    return parts[0].union(*parts[1:], all=True)
+
+
+def hydrate_tasks(rows) -> list:
+    """
+    The model instances behind a page of rows, in the order of the rows.
+
+    One query per kind on the page (plus its prefetches), whatever the
+    length of the page. A task deleted since the rows were read is left out.
+    """
+    pks = {}
+    for row in rows:
+        pks.setdefault(row["task_kind"], []).append(row["pk"])
+    found = {}
+    for name, kind_pks in pks.items():
+        for instance in TASK_KINDS[name].hydrate(kind_pks):
+            found[(name, instance.pk)] = instance
+    return [
+        (row["task_kind"], found[(row["task_kind"], row["pk"])])
+        for row in rows
+        if (row["task_kind"], row["pk"]) in found
+    ]
+
+
+def task_state_counts(since=None) -> dict:
+    """Number of tasks of all kinds by state; those that ended since `since`."""
+    counts = {}
+    for kind in TASK_KINDS.values():
+        queryset = kind.queryset()
+        if since is not None:
+            queryset = queryset.filter(task_end_time__gte=since)
+        for state, n in (
+            queryset.values_list("task_state").order_by().annotate(n=Count("pk"))
+        ):
+            counts[state] = counts.get(state, 0) + n
+    return counts
