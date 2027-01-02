@@ -21,6 +21,12 @@ Style, in short (keep to it so entries stay uniform):
 
 <!-- towncrier release notes start -->
 
+v1.6.0 (02Jan27)
+----------------
+
+- ENH: The task dashboard lists measurement processing and ZIP downloads next to
+  the analyses, and can be filtered by queue and by kind of task
+
 v1.5.0 (30Dec26)
 ----------------
 
